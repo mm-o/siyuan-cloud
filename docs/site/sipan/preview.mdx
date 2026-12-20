@@ -1,0 +1,34 @@
+---
+title: 预览模块与思播、思阅联动
+description: 按需安装 300+ 格式预览模块，并了解思盘与思阅、思播的底层代理、字节嗅探与防压缩兼容机制。
+---
+
+## 默认打开与三插件联动
+
+点击思盘中的任意文件时，系统按文件类型自动分流：
+
+- **图片**：使用思源原生图片查看器。
+- **音视频**：优先联动 [思播（SiMedia）](/docs/simedia/overview/)，提供 `/p` 流式 Range 代理、真实媒体类型（`media_type`）与时长（`duration`）。
+- **PDF / EPUB 等电子书**：优先通过 `data-reader-href`（`siyuan://plugins/siyuan-cloud/open?path=...`）联动 [思阅（SiReader）](/docs/sireader/overview/)；v0.8.5 已彻底修复网盘 PDF 交给阅读器时报错 `is not an asset path` 的问题。
+- **思源文档（`.sy`）**：文件名符合思源文档 ID 时直接以原生思源页签打开。
+- **其他格式与兜底**：未安装或未启用思阅时，PDF/EPUB 与其他办公/代码/模型文件自动交由已启用的增强预览模块打开。
+
+![思盘联动思阅直接打开网盘电子书](/products/sipan/sireader-integration.webp)
+
+## 安装增强预览模块（300+ 格式）
+
+1. 打开思盘「工具 → 预览模块」。
+2. 按需安装 **Open File Viewer**（轻量通用分类）或 **Flyfish File Viewer**（完整 Office、图表/脑图 `.xmind`、模型、电子书、邮件等分类能力矩阵）。
+3. 启用需要的格式分类，返回文件管理器即可直接以通用预览页签打开。
+
+模块按需下载到 `/data/public/preview-modules`，样式已接入思源日间/夜间主题变量；旧版内置文本、压缩包与原生音视频弹窗兜底已统一移除。
+
+![思盘 300+ 格式增强预览模块管理](/products/sipan/preview-modules.webp)
+
+## 代理读取、真实字节嗅探与排错（v0.8.1 ~ v0.8.6）
+
+- **百度网盘真实媒体类型与时长探测**：百度网盘部分 `.flv` 文件实际下发 HLS（m3u8）或 MP4，或缺少 MPEG-TS 总时长。思盘现仅取前 16 字节做带缓存的真实格式探测（FLV / HLS / MPEG-TS / MP4），并从 `mediainfo` 提取 `duration` 传给思播，解决无法播放与进度条不能拖动的问题。
+- **WebDAV Basic 认证代理保护**：需要 Basic 认证的挂载经 `/d/` 下载时强制由服务端代理转发，避免 302 跳转丢失 `Authorization` 请求头。
+- **防止上游 gzip 压缩破坏 EPUB / PDF**：代理请求默认固定 `Accept-Encoding: identity`，确保客户端始终拿到原始文件字节（正常 EPUB 头部为 `50 4b 03 04`，PDF 为 `25 50 44 46`，若为 `1f 8b 08` 则为压缩体）。
+
+[查看文件管理与动态目录块说明](/docs/sipan/files-and-links/)

@@ -1,0 +1,103 @@
+---
+title: S3 兼容存储
+description: S3 兼容存储的连接准备、挂载字段、使用限制与常见问题。
+---
+
+本教程适用于 `S3` 和 `Doge`。
+
+## 适合场景
+
+- 接入 AWS S3、MinIO、R2、DogeCloud 或其它 S3 兼容对象存储。
+- 浏览 bucket 内对象并通过思盘下载、预览、上传和管理。
+- 使用预签名 URL 或思盘代理路径访问对象。
+
+## 挂载
+
+1. 打开 **Dock** -> **挂载** -> **新增**。
+2. 驱动选择 `S3` 或 `Doge`。
+3. 挂载路径填写 `/S3`。
+4. 填写 `bucket`、`endpoint`、`region`、`access_key_id`、`secret_access_key`。
+5. 按服务要求选择是否开启 `force_path_style`。
+6. 保存后浏览 `/S3`。
+
+- 驱动；值：`S3`
+- 挂载路径；值：`/S3`
+- `root_folder_path`；值：`/`
+- `sign_url_expire`；值：`4`
+
+## 字段
+
+- `bucket`；说明：**必填**，桶名
+- `endpoint`；说明：**必填**，S3 API endpoint。必须填写带 `http://` 或 `https://` 的绝对 URL，例如 `https://s3.cn-south-1.qiniucs.com`
+- `region`；说明：区域
+- `access_key_id` / `secret_access_key`；说明：**必填**，访问密钥
+- `session_token`；说明：临时凭证 token
+- `custom_host`；说明：自定义访问域名
+- `enable_custom_host_presign`；说明：预签名时使用自定义域名
+- `force_path_style`；说明：路径风格访问，MinIO 常用
+- `list_object_version`；说明：`v1` 或 `v2`
+- `remove_bucket`；说明：使用自定义域名时从访问路径中移除 bucket
+- `add_filename_to_disposition`；说明：在下载响应头中写入文件名
+- `enable_direct_upload`；说明：启用直传信息
+- `direct_upload_host`；说明：直传 host
+
+## 常见填写格式
+
+`bucket` 只填桶名，`endpoint` 只填服务端点，不要把 bucket 拼进 endpoint。当前 S3 驱动与 OpenList 保持一致，不会自动补协议；缺少 `https://` 时会报 `URL is not absolute`。
+
+- 缤纷云 S4；`bucket` 示例：`your-bucket`；`endpoint` 示例：`https://s3.bitiful.net`；`region` 示例：`cn-east-1`；`force_path_style` 建议：通常关闭；若服务端提示 path-style 再开启
+- 七牛云 Kodo 华南广东；`bucket` 示例：`your-bucket`；`endpoint` 示例：`https://s3.cn-south-1.qiniucs.com`；`region` 示例：`cn-south-1`；`force_path_style` 建议：可开启，七牛同时支持 path-style 和 virtual-host style
+- 七牛云 Kodo 华东浙江；`bucket` 示例：`your-bucket`；`endpoint` 示例：`https://s3.cn-east-1.qiniucs.com`；`region` 示例：`cn-east-1`；`force_path_style` 建议：可开启
+- AWS S3；`bucket` 示例：`your-bucket`；`endpoint` 示例：`https://s3.<region>.amazonaws.com`；`region` 示例：`us-east-1`、`ap-east-1` 等；`force_path_style` 建议：通常关闭；如遇兼容问题再开启
+- 腾讯云 COS；`bucket` 示例：`your-bucket`；`endpoint` 示例：`https://cos.<Region>.myqcloud.com`，例如 `https://cos.ap-guangzhou.myqcloud.com`；`region` 示例：`auto` 或服务要求的值；`force_path_style` 建议：通常关闭；如遇兼容问题再开启
+- 阿里云 OSS S3 兼容；`bucket` 示例：`your-bucket`；`endpoint` 示例：`https://s3.oss-<region>.aliyuncs.com`，例如 `https://s3.oss-cn-hangzhou.aliyuncs.com`；`region` 示例：`cn-hangzhou` 等；`force_path_style` 建议：通常关闭；如遇兼容问题再开启
+- 华为云 OBS；`bucket` 示例：`your-bucket`；`endpoint` 示例：`https://obs.<region>.myhuaweicloud.com`，例如 `https://obs.cn-north-4.myhuaweicloud.com`；`region` 示例：`cn-north-4` 等；`force_path_style` 建议：通常关闭；如遇兼容问题再开启
+- 火山引擎 TOS；`bucket` 示例：`your-bucket`；`endpoint` 示例：`https://tos-s3-<region>.volces.com`，例如 `https://tos-s3-cn-beijing.volces.com`；`region` 示例：`cn-beijing` 等；`force_path_style` 建议：通常关闭；按控制台的 S3 Endpoint 为准
+- 又拍云云存储；`bucket` 示例：`your-bucket`；`endpoint` 示例：`https://s3.api.upyun.com`；`region` 示例：可留空或按服务要求填写；`force_path_style` 建议：可开启，又拍云支持 path-style 和 virtual-host style
+- Cloudflare R2；`bucket` 示例：`your-bucket`；`endpoint` 示例：`https://<account_id>.r2.cloudflarestorage.com`；`region` 示例：`auto`；`force_path_style` 建议：建议开启
+- MinIO；`bucket` 示例：`your-bucket`；`endpoint` 示例：`https://minio.example.com` 或 `http://192.168.1.10:9000`；`region` 示例：`us-east-1`；`force_path_style` 建议：通常开启
+- Backblaze B2；`bucket` 示例：`your-bucket`；`endpoint` 示例：`https://s3.<region>.backblazeb2.com`；`region` 示例：`us-west-004` 等；`force_path_style` 建议：通常关闭；如遇兼容问题再开启
+- DigitalOcean Spaces；`bucket` 示例：`your-space`；`endpoint` 示例：`https://<region>.digitaloceanspaces.com`，例如 `https://nyc3.digitaloceanspaces.com`；`region` 示例：`nyc3` 等；`force_path_style` 建议：通常关闭
+- DogeCloud；`bucket` 示例：按 DogeCloud 控制台；`endpoint` 示例：按 DogeCloud S3 endpoint；`region` 示例：按 DogeCloud 控制台；`force_path_style` 建议：按服务端提示
+
+不同厂商的 S3 兼容程度和签名规则会有差异。若表格示例和控制台显示不一致，优先使用控制台或官方文档里的 S3 API endpoint，不要使用对象外链、CDN 域名或网页控制台地址。
+
+七牛云常见 Region ID：
+
+- 华东-浙江；`region`：`cn-east-1`；`endpoint`：`https://s3.cn-east-1.qiniucs.com`
+- 华东-浙江2；`region`：`cn-east-2`；`endpoint`：`https://s3.cn-east-2.qiniucs.com`
+- 华北-河北；`region`：`cn-north-1`；`endpoint`：`https://s3.cn-north-1.qiniucs.com`
+- 华南-广东；`region`：`cn-south-1`；`endpoint`：`https://s3.cn-south-1.qiniucs.com`
+- 北美-洛杉矶；`region`：`us-north-1`；`endpoint`：`https://s3.us-north-1.qiniucs.com`
+- 亚太-新加坡；`region`：`ap-southeast-1`；`endpoint`：`https://s3.ap-southeast-1.qiniucs.com`
+- 亚太-河内；`region`：`ap-southeast-2`；`endpoint`：`https://s3.ap-southeast-2.qiniucs.com`
+
+不要这样填：
+
+- `bucket.s3.region.qiniucs.com`；原因：这是模板写法，不是真实 endpoint，且缺少协议
+- `s3.cn-south-1.qiniucs.com`；原因：缺少 `https://`，不是绝对 URL
+- `https://siyuan-mediaplayer.s3.cn-south-1.qiniucs.com` 且 `bucket=siyuan-mediaplayer`；原因：一般会把 bucket 重复拼入请求；除非你明确要配自定义 host，否则 endpoint 填服务端点即可
+- 对象外链域名、CDN 域名或静态网站域名；原因：这些通常不是 S3 API endpoint，不能用于签名的 list/put/delete 请求
+
+## 注意
+
+- 文件 `raw_url` 默认返回思盘 `/d/<path>`。
+- `/api/fs/link` 会返回 OpenList 风格的 GET 预签名 URL；`/p/<path>` 会保留思盘稳定路径，由插件用 S3 签名请求读取，适合思阅/PDF.js 这类会发起 Range 请求的预览场景。
+- `/p/<path>` 会把 Range 请求转发给上游对象存储，PDF 阅读器和媒体组件可以通过稳定的插件路径读取分段内容。
+- 目录识别、列表分页、目录 marker 过滤，以及目录复制、移动、删除、重命名的递归处理均按 OpenList S3 行为对齐。默认目录占位文件名为 `.siyuan-cloud`。
+- 开启 `enable_direct_upload` 后会暴露 OpenList `HttpDirect` 直传工具信息，客户端使用预签名 PUT 直接上传对象。
+- `Doge` 复用 S3 兼容字段。
+- 多吉云专用说明见 [DogeCloud 挂载](/docs/sipan/drivers/driver-dogecloud/)。
+- 如果对象存储服务要求 path-style，请开启 `force_path_style`；MinIO、R2、部分兼容服务通常需要它。
+- 如果只想换公开访问域名，优先使用 `custom_host`，不要把 CDN 域名填到 `endpoint`。
+- 缤纷云 S4 通常使用 `endpoint=https://s3.bitiful.net`、`region=cn-east-1`、`force_path_style=false`；如果使用绑定域名或 CDN，只放到 `custom_host`，不要放到 `endpoint`。
+
+## 排查
+
+- `URL is not absolute`；处理：`endpoint` 没有带 `https://` 或 `http://`
+- 列表失败；处理：检查 bucket、endpoint、region 和签名版本
+- 上传失败；处理：检查 AK/SK 权限和 bucket 写权限
+- 链接无法访问；处理：检查 `custom_host`、预签名过期时间和公网访问策略
+- PDF 能下载但思阅打不开；处理：优先确认 `endpoint` 是 S3 API 端点而不是对象外链/CDN；缤纷云通常关闭 `force_path_style`；若使用自定义访问域名，填写到 `custom_host` 并按域名策略决定是否开启 `enable_custom_host_presign`
+
+[返回思盘文档目录](/docs/sipan/overview/)

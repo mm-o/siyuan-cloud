@@ -1,0 +1,41 @@
+---
+title: 思盘概览
+description: 思源内的 OpenList 兼容网盘聚合管理器：挂载 25+ 网盘与磁盘、300+ 格式预览、动态目录块及思阅/思播深度联动。
+---
+
+## 思盘是什么
+
+**思盘（SiPan）** 已经从单一文件管理入口演进为思源笔记内的 **OpenList 兼容运行时与网盘聚合管理器**。它把 25+ 网盘、本地磁盘和思源工作空间统一挂载到一个文件管理器里，让远程文件随时可浏览、可预览、可插入笔记、可在线分享，同时让思源本地空间保持轻量。
+
+- **25+ 网盘与存储挂载**：统一接入 115、123Pan、天翼云盘、阿里云盘、百度网盘、夸克/UC、OneDrive、WPS、GitHub Releases、OpenList/AList、WebDAV、S3/Doge、本地磁盘与思源工作空间。
+- **动态目录块与 `/思盘` 统一插入**：输入 `/思盘`，点文件插入可读链接，点文件夹插入可浏览/可刷新的**动态目录块**（支持文件行右键「打开 / 复制链接」），按住 Shift 点文件夹插入文件夹链接。
+- **按需扩展 300+ 格式预览**：在「工具 → 预览模块」按需安装 `Open File Viewer` 与 `Flyfish File Viewer`，支持 Office、PDF、Markdown、代码、压缩包、邮件、工程图、3D/GIS、XMind 等格式，并支持 `.sy` 文档原生打开。
+- **深度联动思阅与思播**：图片走思源原生查看器，音视频优先联动 [思播](/docs/simedia/overview/)（提供真实字节嗅探 `media_type`、时长与 `/p` Range 代理），PDF/EPUB 优先联动 [思阅](/docs/sireader/overview/)（内置 `data-reader-href` 阅读器专用链接）。
+
+> 挂载不会把远程文件全部下载到思源附件目录；配置、本地搜索索引、预览模块和手动下载仍会占用空间。挂载不是网盘间的自动同步，也不等于备份。
+
+![思盘多网盘聚合文件管理器](/products/sipan/files-manager.webp)
+
+## 从这里开始
+
+- [安装、入口与首次挂载](/docs/sipan/quickstart/)
+- [文件管理、动态目录块与笔记引用](/docs/sipan/files-and-links/)
+- [预览模块与思播、思阅联动](/docs/sipan/preview/)
+- [搜索、任务、分享与备份](/docs/sipan/data-and-sharing/)
+- [接口接入与常见问题](/docs/sipan/api-and-troubleshooting/)
+- [思盘更新日志](/docs/changelog/sipan/)
+
+## 选择存储驱动教程
+
+- [115 Cloud 挂载](/docs/sipan/drivers/driver-115-cloud/) · [115 Open](/docs/sipan/drivers/driver-115-open/) · [115 Share](/docs/sipan/drivers/driver-115-share/)
+- [123Pan 挂载](/docs/sipan/drivers/driver-123pan/) · [189Cloud 天翼云盘](/docs/sipan/drivers/driver-189cloud/) · [阿里云盘开放平台](/docs/sipan/drivers/driver-aliyundrive/)
+- [百度网盘挂载](/docs/sipan/drivers/driver-baidu/) · [Quark / UC / TV / Open](/docs/sipan/drivers/driver-quark-uc/) · [WPS 云文档](/docs/sipan/drivers/driver-wps/)
+- [OneDrive 挂载](/docs/sipan/drivers/driver-onedrive/) · [GitHub Releases](/docs/sipan/drivers/driver-github-releases/) · [DogeCloud](/docs/sipan/drivers/driver-dogecloud/)
+- [S3 兼容存储](/docs/sipan/drivers/driver-s3/) · [WebDAV 挂载](/docs/sipan/drivers/driver-webdav/) · [OpenList 兼容挂载](/docs/sipan/drivers/driver-openlist/) · [OpenList/AList 本地代理](/docs/sipan/drivers/local-openlist/)
+- [Local 本地存储](/docs/sipan/drivers/driver-local/) · [思源工作空间](/docs/sipan/drivers/driver-workspace/)
+
+## 版本与环境说明
+
+本文档对照 **思盘 v0.8.8（2026-12-20）** 源码整理，最低思源版本要求为 `3.6.5`（建议 `>= 3.8.3` 以获得完整的内核流式代理、响应头透传与文件写入体验）。
+
+[查看思盘产品页与最新界面截图](/products/sipan/)

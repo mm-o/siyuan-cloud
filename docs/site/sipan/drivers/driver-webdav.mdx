@@ -1,0 +1,53 @@
+---
+title: WebDAV 挂载
+description: WebDAV 挂载的连接准备、挂载字段、使用限制与常见问题。
+---
+
+本教程适用于 `WebDav` 驱动。
+
+## 适合场景
+
+- 接入支持 WebDAV 的 NAS、网盘或对象网关。
+- 通过标准 WebDAV 方法完成列表、上传、下载和管理。
+- 需要代理播放时通过思盘 `/p` 路径统一访问。
+
+## 挂载
+
+1. 打开 **Dock** -> **挂载** -> **新增**。
+2. 驱动选择 `WebDav`。
+3. 挂载路径填写 `/WebDAV`。
+4. `address` 填写 WebDAV 根地址。
+5. 填写 `username` 和 `password`。
+6. 保存后浏览 `/WebDAV`。
+
+- 驱动；值：`WebDav`
+- 挂载路径；值：`/WebDAV`
+- `vendor`；值：`other`
+- `address`；值：WebDAV 服务地址
+
+## 字段
+
+- `vendor`；说明：`other` 或 `sharepoint`
+- `address`；说明：**必填**，WebDAV 地址
+- `username` / `password`；说明：**必填**，认证信息
+- `tls_insecure_skip_verify`；说明：兼容字段，当前驱动请求未实现跳过证书校验
+
+## 注意
+
+- WebDAV 路径会拼接 `address + root_folder_path + relPath`。
+- 支持 `PROPFIND` 列表、`GET` 读取、`PUT` 上传、`MKCOL` 创建目录、`MOVE`/`COPY`/`DELETE` 管理。
+- 列表和对象获取按 OpenList/gowebdav 主流程处理：目录列表使用 `PROPFIND Depth:1`，对象 stat 使用 `PROPFIND Depth:0`，跳过目录自身响应，对象名优先取 href basename。
+- 驱动只返回 OpenList 风格对象和链接数据；预览 URL 由统一 `/d`、`/p` 代理层生成，不在 WebDAV driver 里写 UI 专用字段。
+- 自签证书服务请配置可信证书；当前驱动没有实现 `tls_insecure_skip_verify`，开启该字段不能保证绕过证书错误。
+
+## 当前差异
+
+- `tls_insecure_skip_verify`、SharePoint `odrvcookie`、持久 cookie jar、Basic/Digest 401 协商、创建/复制/移动遇到 409 时补父目录重试、以及 OpenList `Link(args.Redirect)` 的 no-redirect 探测仍是后续对齐项。
+
+## 排查
+
+- 认证失败；处理：检查用户名、密码和 WebDAV 权限
+- 证书错误；处理：配置可信证书；当前不能依赖 `tls_insecure_skip_verify`
+- 路径重复；处理：检查 `address` 是否已经包含子目录
+
+[返回思盘文档目录](/docs/sipan/overview/)

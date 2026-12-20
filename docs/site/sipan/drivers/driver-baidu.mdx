@@ -1,0 +1,102 @@
+---
+title: 百度网盘挂载
+description: 百度网盘挂载的连接准备、挂载字段、使用限制与常见问题。
+---
+
+本教程按 OpenList 百度网盘驱动说明整理，并补充思盘当前运行时的测试边界。上游参考：[doc.oplist.org/guide/drivers/baidu](https://doc.oplist.org/guide/drivers/baidu)
+
+> 思盘新建百度挂载时默认 `download_api=crack_video`。当前实现会让视频/音频走 `crack_video`，其它文件自动回退 `official`，避免 PDF、EPUB、图片等非媒体文件误进视频接口。
+
+## 适合场景
+
+- 在思盘中浏览百度网盘目录。
+- 通过 `/p/<path>` 代理播放视频或音频。
+- 复制 OpenList 兼容的文件链接、下载链接或文档链接。
+- 预览远端 ZIP 压缩包，包含百度挂载 ZIP 的 range 读取。
+- 上传普通文件到百度网盘。
+
+## 准备事项
+
+- 一个可用的百度网盘账号。
+- 一个有效的 `refresh_token`。
+- 思盘 Dock 可以打开，并能进入 **挂载** 页。
+- 网络出口尽量稳定。百度下载链接对出口 IP、UA、代理环境比较敏感。
+
+## 获取 refresh_token
+
+OpenList 官方文档提供三种获取方式。思盘只需要最终拿到 `refresh_token` 后填入挂载表单。
+
+1. 官方在线工具：[api.oplist.org/](https://api.oplist.org/)
+2. OpenList 文档中的百度网盘工具页：[doc.oplist.org/guide/drivers/baidu](https://doc.oplist.org/guide/drivers/baidu)
+3. 自建百度 OAuth 应用：填写自己的 `client_id` 和 `client_secret`，并关闭或绕过在线刷新 API。
+
+> 使用官方在线工具时，务必勾选“使用 OpenList 提供的参数”。勾选后通常保持 `client_id` / `client_secret` 为空即可；只有使用自建百度 OAuth 应用时才填写自己的参数。
+
+使用在线工具时，保留默认的 `api_url_address` 即可：
+
+```text
+https://api.oplist.org/baiduyun/renewapi
+```
+
+## 挂载
+
+1. 打开 **Dock** -> **挂载**，使用底部的 **添加**。
+2. 驱动选择 `BaiduNetdisk`。
+3. 填写挂载路径，例如 `/Baidu`。
+4. 填写 `refresh_token`。
+5. `root_folder_path` 通常保持 `/`；只挂载子目录时填写百度网盘内的真实路径。
+6. `download_api` 建议先保持 `crack_video`。
+7. 保存后打开文件管理，浏览 `/Baidu`。
+
+- 驱动；值：`BaiduNetdisk`
+- 挂载路径；值：`/Baidu`
+- `root_folder_path`；值：`/`
+- `download_api`；值：`crack_video`
+- `custom_crack_ua`；值：`netdisk`
+- `api_url_address`；值：`https://api.oplist.org/baiduyun/renewapi`
+
+## 字段说明
+
+- `refresh_token`；说明：**必填**。用于刷新百度 `access_token`，思盘会在刷新成功后写回新的 token。
+- `root_folder_path`；说明：百度网盘内的根路径，默认 `/`。例如只挂载 `/电影` 时填 `/电影`。
+- `download_api`；说明：下载接口：`official`、`crack`、`crack_video`。思盘默认 `crack_video`，非媒体会回退 `official`。
+- `use_online_api`；说明：使用在线 token 刷新 API。使用 `api.oplist.org` 时保持开启。
+- `api_url_address`；说明：在线刷新 API 地址，默认 `https://api.oplist.org/baiduyun/renewapi`。
+- `client_id` / `client_secret`；说明：自建百度 OAuth 应用时填写；使用在线工具时通常留空。
+- `custom_crack_ua`；说明：`crack` / `crack_video` 链接请求使用的 User-Agent，默认 `netdisk`。
+- `upload_thread`；说明：上传线程数。当前实现按 OpenList 字段保留，普通测试先保持默认 `3`。
+- `use_dynamic_upload_api`；说明：动态上传 API，默认开启。上传失败时可作为排查项临时关闭。
+- `low_bandwith_upload_mode`；说明：低带宽上传模式，默认关闭。弱网环境上传不稳定时再尝试。
+- `only_list_video_file`；说明：只列出视频文件。普通文件管理不要开启。
+- `order_by` / `order_direction`；说明：列表排序字段和方向。
+
+## download_api 选择
+
+- `official`；用途：使用官方 `filemetas` / `dlink` 路径。；建议：最保守，适合普通文件下载排查。
+- `crack`；用途：使用 OpenList 上游的破解链接路径。；建议：需要特殊 UA，失败时先检查代理和 `custom_crack_ua`。
+- `crack_video`；用途：使用百度视频接口获取媒体链接。；建议：思盘默认推荐，当前仅媒体文件使用，非媒体回退 official。
+
+> OpenList 官方说明中提到，百度网盘大于 20M 的文件下载可能受 UA、账号和网络环境影响。思盘播放走 `fs.Link -> /p -> body.proxy`，但百度侧限制仍然存在。
+
+## 思盘当前边界
+
+界面上传和普通直接下载在当前版本被禁用。底层上传代码虽有实现，不表示界面可用；不要按后面的底层参数排查绕过界面限制。
+
+- 百度挂载默认 `PreferProxy`，所以 `raw_url` 通常是 `/p/<path>`，不是百度直链。
+- 媒体播放统一走 OpenList 边界：`driver Link -> /p -> common proxy -> body.proxy`。
+- 百度 ZIP 预览使用 range 读取，不再整包拉取。
+- 压缩包内视频不是普通网盘视频播放；`/ae` 当前是 entry extract，不是完整 seekable proxy。
+- 链接、文件对象和目录列表有短期缓存，用于减少播放器 Range 请求导致的重复解析。
+
+## 排查
+
+- 提示 `empty refresh_token`；处理：重新获取 `refresh_token` 并保存挂载。
+- 登录或刷新 token 失败；处理：检查 `api_url_address` 是否可访问；使用自建 OAuth 时检查 `client_id` / `client_secret`。
+- 目录为空；处理：检查 `root_folder_path` 是否存在，路径必须是百度网盘内真实目录。
+- 播放失败；处理：先关闭系统代理或网络代理，再刷新目录重新播放。
+- 大文件下载失败；处理：先切到 `official` 排查，再检查 UA、账号状态和网络出口。
+- 非媒体文件下载异常；处理：如果改过 `download_api`，先恢复 `crack_video` 或 `official`。
+- ZIP 中文乱码；处理：确认使用当前版本；思盘已内置 GBK 文件名解码。
+- 上传入口不可用：当前界面策略禁止百度上传，请使用网盘原生客户端上传后刷新思盘列表。
+
+[返回思盘文档目录](/docs/sipan/overview/)

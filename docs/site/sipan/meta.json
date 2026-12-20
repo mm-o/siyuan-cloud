@@ -1,0 +1,5 @@
+{
+  "title": "思盘",
+  "product": true,
+  "pages": ["overview", "quickstart", "files-and-links", "preview", "data-and-sharing", "drivers", "api-and-troubleshooting"]
+}
