@@ -56,6 +56,18 @@ export const forwardProxy = async (client, url, {
   return data;
 };
 
+export const parseJsonWithStringIds = (text, url) => {
+  const safe = String(text || "{}").replace(
+    /"((?:id|parentId|familyId|fileId|folderId|targetFolderId|uploadFileId|userFileId|operId|srcFileOwnerId|taskId))"\s*:\s*(-?\d{15,})/gi,
+    (_, key, value) => `"${key}":"${value}"`,
+  );
+  try {
+    return JSON.parse(safe);
+  } catch (error) {
+    throw new Error(`invalid JSON response from ${url}: ${error.message}`);
+  }
+};
+
 export const remoteJsonWithMeta = async (client, url, options) => {
   const data = await forwardProxy(client, url, options);
   try {

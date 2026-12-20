@@ -4,6 +4,12 @@
 
 ## Recent Updates
 
+### 0.8.8（2026/12/20）
+
+#### Fixed
+
+- Fixed 189Cloud web driver failing to enter subdirectories with `findUserFileListByFileType() ... file not found or invalid`: unified safe long-integer ID JSON parsing (`parseJsonWithStringIds`) across 189Cloud web, upload, PC, and TV drivers so 18-digit IDs no longer lose precision under `Number`.
+
 ### 0.8.7（2026/12/20）
 
 #### Fixed

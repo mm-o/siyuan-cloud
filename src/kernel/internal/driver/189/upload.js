@@ -1,5 +1,5 @@
 import { basenameOf, dirnameOf } from "../common.js";
-import { forwardProxy, remoteJson } from "../http.js";
+import { forwardProxy, parseJsonWithStringIds, remoteJson } from "../http.js";
 
 const DEFAULT_SLICE_SIZE = 10485760;
 
@@ -428,7 +428,8 @@ export const uploadRequest189 = async (client, storage, uri, form, sessionKey) =
   const signature = hmacSha1(`SessionKey=${sessionKey}&Operate=GET&RequestURI=${uri}&Date=${date}&params=${params}`, key);
   const { pubKey, pkId } = await getResKey(client, storage);
   const encryptionText = rsaEncode(utf8Bytes(key), pubKey, false);
-  const resp = await remoteJson(client, `https://upload.cloud.189.cn${uri}?params=${params}`, {
+  const uploadUrl = `https://upload.cloud.189.cn${uri}?params=${params}`;
+  const raw = await forwardProxy(client, uploadUrl, {
     allowErrorStatus: true,
     headers: {
       accept: "application/json;charset=UTF-8",
@@ -441,6 +442,7 @@ export const uploadRequest189 = async (client, storage, uri, form, sessionKey) =
     },
     method: "GET",
   });
+  const resp = parseJsonWithStringIds(raw.body, uploadUrl);
   if (resp?.code !== "SUCCESS") throw new Error(`${uri}---${resp?.msg || resp?.code || "189Cloud upload request failed"}`);
   return resp;
 };

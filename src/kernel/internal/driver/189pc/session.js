@@ -8,6 +8,7 @@ import {
 } from "../common.js";
 import {
   forwardProxy,
+  parseJsonWithStringIds,
 } from "../http.js";
 import {
   clearQrKeys,
@@ -200,22 +201,10 @@ const rememberPcQrCookies = async (storage, response) => {
   await persistAddition(storage);
 };
 
-const parse189Json = (text, url) => {
-  const safe = String(text || "{}").replace(
-    /"((?:id|parentId|familyId|fileId|folderId|targetFolderId|uploadFileId|userFileId|operId|srcFileOwnerId|taskId))"\s*:\s*(-?\d{15,})/gi,
-    (_, key, value) => `"${key}":"${value}"`,
-  );
-  try {
-    return JSON.parse(safe);
-  } catch (error) {
-    throw new Error(`invalid JSON response from ${url}: ${error.message}`);
-  }
-};
-
 const remote189Json = async (client, url, options = {}) => {
   const data = await forwardProxy(client, url, options);
   if (options.rememberPcCookies) await rememberPcQrCookies(options.storage, data);
-  return parse189Json(data.body, url);
+  return parseJsonWithStringIds(data.body, url);
 };
 
 const remote189Text = async (client, storage, url, options = {}) => {

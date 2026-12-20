@@ -7,6 +7,7 @@ import {
 } from "../common.js";
 import {
   forwardProxy,
+  parseJsonWithStringIds,
 } from "../http.js";
 import { login189, remember189Cookies, submit189Sms } from "./login.js";
 import { put189 } from "./upload.js";
@@ -80,12 +81,7 @@ const request189 = async (client, storage, url, {
     method,
   });
   await remember189Cookies(storage, response);
-  let resp;
-  try {
-    resp = JSON.parse(response.body || "{}");
-  } catch (error) {
-    throw new Error(`invalid JSON response from ${target.toString()}: ${error.message}`);
-  }
+  const resp = parseJsonWithStringIds(response.body, target.toString());
   if (invalidSession(resp) && !retried) {
     if (!allowRelogin || cookieHeader(storage.addition_json)) {
       throw new Error("189Cloud login cookie is invalid or expired; open the mount settings and verify SMS again before browsing files");
