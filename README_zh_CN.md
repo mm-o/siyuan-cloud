@@ -4,6 +4,14 @@
 
 ## 最近更新
 
+### 0.8.7（2026/12/20）
+
+#### 修复
+
+- 修复 Web 端面板反复展开/收拢、触发插件无限重载循环的问题：将侧栏当前页签与紧凑视图等本地 UI 偏好从 `plugin.saveData()` 迁至 `localStorage`，不再在挂载或切换页签时写入 `data/storage/petal/siyuan-cloud/`。
+- 修复每次通过 Motrix Next 发送下载时，即使配置未变更仍重复写入 `siyuan-cloud-motrix-next.json` 的问题。
+- 修复内核插件 `onunload` 钩子调用未定义 `log()` 导致卸载抛出 `ReferenceError` 的问题。
+
 ### 0.8.6（2026/11/17）
 
 #### 修复

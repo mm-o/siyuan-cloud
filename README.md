@@ -4,6 +4,14 @@
 
 ## Recent Updates
 
+### 0.8.7（2026/12/20）
+
+#### Fixed
+
+- Fixed Web dock panels repeatedly opening/closing in a plugin reload loop: moved local Dock UI preferences (`currentTab` and `compactViews`) from `plugin.saveData()` to `localStorage`, eliminating unnecessary writes to `data/storage/petal/siyuan-cloud/` on mount and tab switches.
+- Fixed Motrix Next downloads needlessly rewriting `siyuan-cloud-motrix-next.json` when settings are unchanged.
+- Fixed `ReferenceError: log is not defined` in the kernel plugin `onunload` hook.
+
 ### 0.8.6（2026/11/17）
 
 #### Fixed

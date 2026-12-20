@@ -10,7 +10,6 @@ import {
 import PluginInfoString from '../plugin.json'
 import '@/index.scss'
 
-const DOCK_SETTINGS = 'siyuan-cloud-dock-settings.json'
 const {
   version,
 } = PluginInfoString
@@ -141,8 +140,8 @@ export default class SiyuanCloudPlugin extends Plugin {
     destroy()
   }
 
-  async uninstall() {
-    await this.removeData(DOCK_SETTINGS)
+  uninstall() {
+    localStorage.removeItem('siyuan-cloud-dock-settings')
   }
 
   openSetting() {

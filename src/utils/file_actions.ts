@@ -239,6 +239,7 @@ export async function sendOpenListItemToMotrixNext<T extends OpenListFileItem>(o
     return
   const file = await resolveOpenListFile(options.itemPath(options.item))
   const settings = await loadMotrixNextSettings()
+  const initialSettings = JSON.stringify(settings)
   let url = withOpenListAuthQuery(new URL(file.d_url || file.url, location.href).href)
   url = await prepareMotrixNextDownloadUrl(url, settings, options.tf) || url
   const payload = {
@@ -274,7 +275,8 @@ export async function sendOpenListItemToMotrixNext<T extends OpenListFileItem>(o
     }
   }
   if (response.ok) {
-    await saveMotrixNextSettings(settings)
+    if (JSON.stringify(settings) !== initialSettings)
+      await saveMotrixNextSettings(settings)
     showMessage(options.tf('motrixNextStarted', 'Sent to Motrix Next'), 2000)
     return
   }

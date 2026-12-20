@@ -66,7 +66,15 @@ interface PreviewModuleCategoryRow extends PreviewModuleCategory {
   enabled: boolean
 }
 
-const DOCK_SETTINGS = 'siyuan-cloud-dock-settings.json'
+const DOCK_SETTINGS_KEY = 'siyuan-cloud-dock-settings'
+
+function readDockSettings(): DockSettings {
+  try {
+    return JSON.parse(localStorage.getItem(DOCK_SETTINGS_KEY) || '{}') || {}
+  } catch {
+    return {}
+  }
+}
 const USER_PERMISSION_KEYS = [
   'see_hides',
   'access_without_password',
@@ -101,8 +109,13 @@ export function useDock(plugin: Plugin) {
     { key: 'tools', labelKey: 'tabTools', icon: '#iconOpenListWrench' },
     { key: 'status', labelKey: 'tabStatus', icon: '#iconOpenListInfo' },
   ]
-  const currentTab = ref('files')
-  const dockCompactViews = ref<Record<string, boolean>>({})
+  const savedDockSettings = readDockSettings()
+  const currentTab = ref(tabs.some(item => item.key === savedDockSettings.currentTab) ? savedDockSettings.currentTab! : 'files')
+  const dockCompactViews = ref<Record<string, boolean>>(
+    savedDockSettings.compactViews && typeof savedDockSettings.compactViews === 'object'
+      ? Object.fromEntries(Object.entries(savedDockSettings.compactViews).map(([key, value]) => [key, value === true]))
+      : {},
+  )
   const status = ref<Status>('checking')
   const statusDetail = ref(t('waitingKernel'))
   const storageInfo = ref<StorageInfo>({})
@@ -145,7 +158,6 @@ export function useDock(plugin: Plugin) {
   const userFormOpen = ref(false)
   const selectedUserId = ref<number | null>(null)
   const userForm = ref<Record<string, any>>({})
-  let dockSettingsLoaded = false
   let driverVerifyTimer: ReturnType<typeof window.setInterval> | undefined
   let loadingMountEdit = false
 
@@ -376,27 +388,6 @@ export function useDock(plugin: Plugin) {
       { key: 'role', text: userRoleLabel(user), className: Number(user?.role) === 2 ? 'b3-chip--success' : 'b3-chip--info' },
       { key: 'status', text: user?.disabled ? t('disabled') : t('enabled'), className: user?.disabled ? 'b3-chip--error' : 'b3-chip--success' },
     ]
-  }
-
-  async function loadDockSettings() {
-    try {
-      const settings = (await plugin.loadData(DOCK_SETTINGS)) as DockSettings | undefined
-      const tab = settings?.currentTab
-      if (tabs.some(item => item.key === tab))
-        currentTab.value = tab
-      if (settings?.compactViews && typeof settings.compactViews === 'object')
-        dockCompactViews.value = Object.fromEntries(Object.entries(settings.compactViews).map(([key, value]) => [key, value === true]))
-    } catch {
-      currentTab.value = 'files'
-    } finally {
-      dockSettingsLoaded = true
-    }
-  }
-
-  async function saveDockSettings() {
-    if (!dockSettingsLoaded)
-      return
-    await plugin.saveData(DOCK_SETTINGS, { currentTab: currentTab.value, compactViews: dockCompactViews.value } satisfies DockSettings)
   }
 
   function fieldOptions(field: DriverField) {
@@ -1351,6 +1342,10 @@ export function useDock(plugin: Plugin) {
       await loadShareList()
       await loadUserList()
       await loadExternalPreviews()
+      if (currentTab.value === 'tasks')
+        await loadTaskList()
+      else if (currentTab.value === 'tools')
+        await refreshPreviewModules()
     } catch (error) {
       status.value = 'offline'
       statusDetail.value = error instanceof Error ? error.message : t('kernelUnavailable')
@@ -1437,7 +1432,12 @@ export function useDock(plugin: Plugin) {
   }))
 
   watch([currentTab, dockCompactViews], () => {
-    void saveDockSettings()
+    try {
+      localStorage.setItem(DOCK_SETTINGS_KEY, JSON.stringify({
+        currentTab: currentTab.value,
+        compactViews: dockCompactViews.value,
+      } satisfies DockSettings))
+    } catch {}
   }, { deep: true })
   watch(currentTab, async (tab) => {
     if (tab === 'shares')
@@ -1467,7 +1467,6 @@ export function useDock(plugin: Plugin) {
   })
   onMounted(async () => {
     window.addEventListener('siyuan-cloud:shares-changed', refreshShareList)
-    await loadDockSettings()
     await refreshAll()
   })
   onBeforeUnmount(() => {

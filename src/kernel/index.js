@@ -814,7 +814,7 @@ import { createWebDavServer } from "./server/webdav.js";
 
   siyuan.plugin.lifecycle.onunload = async () => {
     await saveState(["config", "runtime", "search"]);
-    await log("kernel plugin unloaded");
+    await warn("kernel plugin unloaded");
   };
 
   siyuan.server.private.http.handler = async (request) => {
