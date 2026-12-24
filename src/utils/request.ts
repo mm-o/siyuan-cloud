@@ -1,6 +1,4 @@
 export const privateBase = '/plugin/private/siyuan-cloud'
-const openListAuthHeader = 'X-Siyuan-Cloud-Authorization'
-let openListAuthToken = 'siyuan-cloud-token'
 let siyuanAppId = ''
 
 export function setSiyuanAppId(appId = '') {
@@ -22,10 +20,6 @@ export async function putSiyuanFile(path: string, file: Blob, fileName: string) 
   }
 }
 
-export function setOpenListAuthToken(token = '') {
-  openListAuthToken = String(token || '')
-}
-
 export function withOpenListHeaders(headers?: HeadersInit) {
   const merged: Record<string, string> = {}
   if (headers instanceof Headers) {
@@ -40,22 +34,11 @@ export function withOpenListHeaders(headers?: HeadersInit) {
   else {
     Object.assign(merged, headers || {})
   }
-  if (openListAuthToken) {
-    const keys = Object.keys(merged).map(key => key.toLowerCase())
-    if (!keys.includes(openListAuthHeader.toLowerCase()))
-      merged[openListAuthHeader] = openListAuthToken
-  }
   return merged
 }
 
 export function withOpenListAuthQuery(url: string) {
-  if (!openListAuthToken)
-    return url
-  const target = new URL(url, location.href)
-  if (target.origin !== location.origin || !target.pathname.startsWith(`${privateBase}/`))
-    return target.href
-  target.searchParams.set('siyuan_cloud_token', openListAuthToken)
-  return target.href
+  return url
 }
 
 function jsonHeaders(headers?: HeadersInit) {
@@ -204,11 +187,11 @@ export const r = {
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   },
-  put<T = any>(path: string, body?: unknown, init?: RequestInit): Promise<OpenListResp<T>> {
+  put<T = any>(path: string, body?: BodyInit | null, init?: RequestInit): Promise<OpenListResp<T>> {
     return requestOpenList<T>(path, {
       ...init,
       method: 'PUT',
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body,
     })
   },
 }

@@ -1,50 +1,45 @@
-# Reference Sources
+# Development & Reference Docs
 
-This folder stores local reference source trees and notes for Siyuan Cloud / 思盘.
+This folder holds development documentation, architecture notes, site docs, and optional local upstream reference checkouts for Siyuan Cloud / 思盘 (currently `v0.8.8`).
 
-The source trees are intentionally ignored by Git because they are large upstream checkouts.
+Upstream source checkouts under `docs/OpenList-main` (and optionally `docs/siyuan-master`) are ignored by Git.
 
-## Porting Docs
+## Core Development Docs (Current Source of Truth)
 
-- `docs/kernel-plugin-notes.md`: SiYuan kernel plugin API findings, storage/sync conclusion, and implemented route surface.
-- `docs/kernel-architecture.md`: Kernel-side source layout and generated `kernel.js` build rule.
-- `docs/siyuan-cloud-migration-plan.md`: Chinese migration plan table for continuing the Siyuan Cloud OpenList-compatible port.
-- `docs/platform-roadmap.md`: Platform roadmap for the OpenList-compatible base layer and deeper SiYuan-native integrations.
-- `docs/openlist-alist-mounting.md`: OpenList/AList mounting guide, SiYuan v3.7.0 private-IP proxy limit, frontend direct shortcut, and reverse-proxy/tunnel setup.
-- `docs/bazaar-review-checklist.md`: marketplace submission and maintainer review checklist.
-- `AGENTS.md`: short handoff file for future agents. It records the "align with OpenList and copy/adapt directly" rule, current architecture mapping, and source locations.
+- `docs/AGENTS.md`: Agent/developer handoff guide — project goal, entry points, OpenList alignment rules, current runtime driver & frontend module inventory, and known audit priorities.
+- `docs/kernel-architecture.md`: Current kernel + frontend architecture, OpenList module mapping, runtime boundaries, and verification commands.
+- `docs/platform-roadmap.md`: Long-term product & platform boundary (OpenList-compatible base layer vs. SiYuan-native integration layer).
+- `docs/openlist-alist-mounting.md`: OpenList/AList mounting guide, SiYuan v3.7.0 private-IP SSRF proxy limit, frontend direct shortcut (`openlist_direct.ts`), and reverse-proxy/tunnel setup.
+- `docs/bazaar-review-checklist.md`: SiYuan Bazaar marketplace submission and maintainer review checklist.
 
-## Source Trees
+## Site & User Docs
 
-- `docs/siyuan-master`: SiYuan source checkout from `siyuan-note/siyuan`, currently checked out at tag `v3.7.0-dev9`.
-  - Kernel plugin support from PR #17487 and streaming proxy support from PR #17748 are present in this tag.
-- `docs/OpenList-main`: OpenList source checkout from `OpenListTeam/OpenList`, branch `main`.
-  - Prefer copying route names, request fields, response fields, and handler control flow from this tree before writing new behavior.
+- `docs/site/sipan/`: User-facing documentation and driver guides (`.mdx`) plus compressed WebP screenshots under `docs/site/media/`.
+- `docs/site/changelog/sipan.mdx`: User-facing changelog.
 
-## Key Reference Files
+## Historical / Reference Notes
 
-- OpenList router: `docs/OpenList-main/server/router.go`
-- OpenList response helpers: `docs/OpenList-main/server/common/common.go`
-- OpenList FS handlers: `docs/OpenList-main/server/handles/fs*.go`
-- OpenList admin/auth/share/task handlers: `docs/OpenList-main/server/handles`
-- OpenList WebDAV/S3: `docs/OpenList-main/server/webdav.go`, `docs/OpenList-main/server/webdav`, `docs/OpenList-main/server/s3.go`, `docs/OpenList-main/server/s3`
-- OpenList archive behavior: `docs/OpenList-main/server/handles/archive.go`, `docs/OpenList-main/internal/op/archive.go`, `docs/OpenList-main/internal/archive`
-- SiYuan kernel plugin runtime: `docs/siyuan-master/kernel/plugin`
-- SiYuan file APIs: `docs/siyuan-master/kernel/api/file.go`
+- `docs/kernel-plugin-notes.md`: SiYuan kernel plugin API findings, storage/sync notes, and route surface log.
+- `docs/siyuan-cloud-migration-plan.md`: Historical batch-by-batch OpenList porting log.
 
-## Refresh Commands
+## Upstream Reference Trees
 
-From this plugin root:
+- `docs/OpenList-main`: Local checkout of `OpenListTeam/OpenList` (`main`). Prefer copying route names, request/response fields, and handler control flow from this tree before inventing new behavior.
+- `docs/siyuan-master` *(optional, not currently checked out)*: SiYuan source checkout (`siyuan-note/siyuan`, e.g. `v3.7.0-dev9+` with PR #17487 kernel plugins and PR #17748 streaming `body.proxy`).
+
+### Key OpenList Reference Paths
+
+- Router: `docs/OpenList-main/server/router.go`
+- Common response/proxy: `docs/OpenList-main/server/common/common.go`, `proxy.go`
+- Handlers: `docs/OpenList-main/server/handles/*`
+- WebDAV / S3: `docs/OpenList-main/server/webdav.go`, `server/webdav/*`, `server/s3.go`, `server/s3/*`
+- Archive: `docs/OpenList-main/server/handles/archive.go`, `internal/op/archive.go`, `internal/archive/*`
+- Drivers: `docs/OpenList-main/drivers/*`
+
+### Refresh / Clone Commands
 
 ```powershell
-git -C docs/siyuan-master fetch origin --tags
-git -C docs/siyuan-master checkout v3.7.0-dev9
 git -C docs/OpenList-main pull --ff-only
-```
-
-If a tree is missing, clone it again:
-
-```powershell
+# Optional SiYuan source reference:
 git clone --depth 1 --branch dev https://github.com/siyuan-note/siyuan.git docs/siyuan-master
-git clone --depth 1 --branch main https://github.com/OpenListTeam/OpenList.git docs/OpenList-main
 ```

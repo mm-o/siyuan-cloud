@@ -117,7 +117,7 @@ export const defaultSettings = () => ({
     thunder_temp_dir: "",
     thunderx_temp_dir: "",
     thunder_browser_temp_dir: "",
-    token: "siyuan-cloud-token",
+    token: "",
   });
 
 export const settingMeta = {

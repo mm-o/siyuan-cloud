@@ -283,67 +283,6 @@ export const create115OpenDriver = ({ client }) => ({
     return { link: await linkFor(client, storage, file, userAgent) };
   },
 
-  async mkdir(storage, relPath) {
-    const parent = await resolveFile(client, storage, dirnameOf(relPath));
-    await manage(client, storage, "/open/folder/add", {
-      pid: fileIdOf(parent),
-      file_name: basenameOf(relPath),
-    });
-  },
-
-  async move(storage, relPath, dstRelPath) {
-    const file = await resolveFile(client, storage, relPath);
-    const dst = await resolveFile(client, storage, dstRelPath);
-    await manage(client, storage, "/open/ufile/move", {
-      file_ids: fileIdOf(file),
-      to_cid: fileIdOf(dst),
-    });
-  },
-
-  async copy(storage, relPath, dstRelPath) {
-    const file = await resolveFile(client, storage, relPath);
-    const dst = await resolveFile(client, storage, dstRelPath);
-    await manage(client, storage, "/open/ufile/copy", {
-      pid: fileIdOf(dst),
-      file_id: fileIdOf(file),
-      no_dupli: "1",
-    });
-  },
-
-  async remove(storage, relPath) {
-    const file = await resolveFile(client, storage, relPath);
-    await manage(client, storage, "/open/ufile/delete", {
-      file_ids: fileIdOf(file),
-      parent_id: file.pid || "",
-    });
-  },
-
-  async rename(storage, relPath, newName) {
-    const file = await resolveFile(client, storage, relPath);
-    await manage(client, storage, "/open/ufile/update", {
-      file_id: fileIdOf(file),
-      file_name: newName,
-    });
-  },
-
-  async put() {
-    throw new Error("115 Open upload is not implemented in the SiYuan kernel port yet");
-  },
-
-  async offlineDownload(storage, uris, dstRelPath = "/") {
-    const dst = await resolveFile(client, storage, dstRelPath);
-    const resp = await request115Open(client, storage, "/open/offline/add_task_urls", {
-      body: {
-        urls: (uris || []).join("\n"),
-        wp_path_id: fileIdOf(dst),
-      },
-      method: "POST",
-    });
-    return (Array.isArray(resp) ? resp : [])
-      .filter((item) => item?.state && item?.info_hash)
-      .map((item) => item.info_hash);
-  },
-
   async details(storage) {
     const user = await request115Open(client, storage, "/open/user/info");
     const space = user?.rt_space_info || user?.space_info || {};

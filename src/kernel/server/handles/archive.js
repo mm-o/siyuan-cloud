@@ -3,35 +3,14 @@ import {
   archiveNotImplemented,
   canReadArchive,
   entryBytes,
-  extractArchiveEntriesAsync,
   extractArchiveEntryAsync,
   extractZipArchiveEntryReaderAsync,
   parseArchive,
   parseZipArchiveAsync,
-  sharingArchiveNotImplemented,
 } from "../../internal/fs/archive.js";
 import { forwardProxy } from "../../internal/driver/http.js";
 import { linkFromDriverData } from "../../internal/model/args.js";
-import {
-  basename,
-  dirname,
-  normalizePath,
-} from "../../internal/model/path.js";
-import {
-  canAccessByMeta,
-  canWriteByMeta,
-  nearestMeta,
-} from "../../internal/model/meta.js";
-import {
-  canDecompress,
-  canReadArchives,
-  isAdminUser,
-} from "../../internal/model/user.js";
-import {
-  countShareAccess,
-  shareClientIP,
-  sharePathInfo,
-} from "./share.js";
+import { normalizePath } from "../../internal/model/path.js";
 import {
   failure,
   jsonResponse,
@@ -47,24 +26,8 @@ const parseArchiveRequest = async (request, parseJson) => {
   return parseJson(request);
 };
 
-const isSharingArchivePath = (path) => typeof path === "string" && path.startsWith("/@s");
 const requestArchivePass = (req = {}) => req.archive_pass || req.archivePass || req.pass || "";
-
 const rawArchiveUrl = (path) => `/plugin/private/siyuan-cloud/ae${normalizePath(path)}`;
-const rawShareArchiveUrl = (path, pwd = "") =>
-  `/plugin/private/siyuan-cloud/sad${normalizePath(path)}${pwd ? `?pwd=${encodeURIComponent(pwd)}` : ""}`;
-
-const joinPath = (dir, name) => normalizePath(`${normalizePath(dir || "/").replace(/\/+$/, "")}/${String(name || "").replace(/^\/+/, "")}`);
-const pathWithinBase = (path, basePath) => {
-  const target = normalizePath(path);
-  const base = normalizePath(basePath || "/");
-  return base === "/" || target === base || target.startsWith(`${base}/`);
-};
-const canUsePath = (user, path) => !user || isAdminUser(user) || pathWithinBase(path, user.base_path);
-const canAccessArchivePath = (state, user, path, password = "") =>
-  canUsePath(user, path) && canAccessByMeta(user, nearestMeta(state, path), path, password);
-const canWriteArchivePath = (state, user, path) =>
-  canUsePath(user, path) && canWriteByMeta(user, nearestMeta(state, path), path);
 
 const relativeArchivePath = (archivePath, innerPath) => {
   const inner = String(innerPath || "").replace(/^\/+|\/+$/g, "");
@@ -277,60 +240,15 @@ const loadArchive = async ({ client, driverRuntime, getState, operation, req }) 
   };
 };
 
-const loadShareArchive = async ({ client, driverRuntime, getState, operation, request, req, saveState }) => {
-  const sharePath = normalizePath(String(req.path || "").replace(/^\/@s/, ""));
-  const info = sharePathInfo({ path: sharePath, password: req.password || req.pwd, state: getState() });
-  if (!info) {
-    return {
-      error: failure("the share does not exist", 500, sharingArchiveNotImplemented(operation)),
-      status: 500,
-    };
-  }
-  await countShareAccess({ info, ip: shareClientIP(request), saveState });
-  const loaded = await loadArchive({
-    client,
-    driverRuntime,
-    getState,
-    operation,
-    req: { ...req, path: info.targetPath },
-  });
-  return {
-    ...loaded,
-    shareInfo: info,
-    sharePath,
-  };
-};
-
 export const createArchiveHandlers = ({
   client,
-  createFile,
-  currentUser,
   driverRuntime,
-  ensureDir,
   getState,
   page,
   parseJson,
-  saveState,
-  taskStore,
 }) => ({
   "ANY /api/fs/archive/meta": async (request) => {
     const req = await parseArchiveRequest(request, parseJson);
-    if (isSharingArchivePath(req.path)) {
-      const loaded = await loadShareArchive({ client, driverRuntime, getState, operation: "share_meta", request, req, saveState });
-      if (loaded.error) return jsonResponse(loaded.error, loaded.status);
-      return jsonResponse(success({
-        comment: loaded.archive.comment,
-        encrypted: loaded.archive.encrypted,
-        content: loaded.archive.tree,
-        raw_url: rawShareArchiveUrl(loaded.sharePath, loaded.shareInfo?.normalizedShare?.pwd || ""),
-        sign: "",
-      }));
-    }
-    const user = currentUser?.(request);
-    const path = normalizePath(req.path || "/");
-    if (!canReadArchives(user) || !canAccessArchivePath(getState(), user, path, req.password || req.pwd)) {
-      return jsonResponse(failure("permission denied", 403));
-    }
     const loaded = await loadArchive({ client, driverRuntime, getState, operation: "meta", req });
     if (loaded.error) return jsonResponse(loaded.error, loaded.status);
     return jsonResponse(success({
@@ -343,89 +261,10 @@ export const createArchiveHandlers = ({
   },
   "ANY /api/fs/archive/list": async (request) => {
     const req = await parseArchiveRequest(request, parseJson);
-    if (isSharingArchivePath(req.path)) {
-      const loaded = await loadShareArchive({ client, driverRuntime, getState, operation: "share_list", request, req, saveState });
-      if (loaded.error) return jsonResponse(loaded.error, loaded.status);
-      const items = loaded.archive.list(req.inner_path || "/");
-      return jsonResponse(success(pageResp(page(items, req), items.length)));
-    }
-    const user = currentUser?.(request);
-    const path = normalizePath(req.path || "/");
-    if (!canReadArchives(user) || !canAccessArchivePath(getState(), user, path, req.password || req.pwd)) {
-      return jsonResponse(failure("permission denied", 403));
-    }
     const loaded = await loadArchive({ client, driverRuntime, getState, operation: "list", req });
     if (loaded.error) return jsonResponse(loaded.error, loaded.status);
     const items = loaded.archive.list(req.inner_path || "/");
     return jsonResponse(success(pageResp(page(items, req), items.length)));
-  },
-  "POST /api/fs/archive/decompress": async (request) => {
-    const req = await parseJson(request);
-    const creator = currentUser?.(request);
-    const names = Array.isArray(req.name) ? req.name : Array.isArray(req.names) ? req.names : [];
-    const srcPaths = names.length
-      ? names.map((name) => joinPath(req.src_dir || dirname(req.src_path || req.path || "/"), name))
-      : [normalizePath(req.src_path || req.path || joinPath(req.src_dir || "/", req.name || ""))];
-    const dstDir = normalizePath(req.dst_dir || req.dst_path || "/");
-    if (!canDecompress(creator) || srcPaths.some((srcPath) => !canUsePath(creator, srcPath)) || !canWriteArchivePath(getState(), creator, dstDir)) {
-      return jsonResponse(failure("permission denied", 403));
-    }
-    const dstMount = driverRuntime?.resolve(getState().storages, dstDir);
-    if (dstMount && !dstMount.driver?.put)
-      return jsonResponse(failure("driver put is not implemented", 501, archiveNotImplemented("decompress_upload")), 501);
-    const tasks = [];
-    try {
-      for (const srcPath of srcPaths) {
-        const loaded = await loadArchive({ client, driverRuntime, getState, operation: "decompress", req: { ...req, path: srcPath } });
-        if (loaded.error) return jsonResponse(loaded.error, loaded.status);
-        const base = basename(srcPath).replace(/\.[^.]+$/, "") || basename(srcPath);
-        const targetRoot = req.put_into_new_dir ? joinPath(dstDir, base) : dstDir;
-        ensureDir(targetRoot);
-        const bytes = loaded.bytes || (getState().entries[srcPath] && entryBytes(getState().entries[srcPath]));
-        const entries = await extractArchiveEntriesAsync(bytes, srcPath, {
-          archive_pass: requestArchivePass(req),
-          innerPath: req.inner_path || "/",
-        });
-        for (const item of entries) {
-          const relative = relativeArchivePath(item.entry.archive_path, req.inner_path);
-          const outPath = joinPath(targetRoot, relative || item.entry.name);
-          const body = bytesToBase64(item.bytes);
-          if (dstMount) {
-            const outMount = driverRuntime.resolve(getState().storages, outPath);
-            if (!outMount || outMount.storage !== dstMount.storage) throw new Error("cross-storage archive decompress is not supported");
-            await outMount.driver.put(outMount.storage, outMount.relPath, body, mimeType(item.entry.name), {
-              bodyEncoding: "base64",
-              overwrite: !!req.overwrite,
-              size: item.bytes.byteLength,
-            });
-          } else {
-            if (!req.overwrite && getState().entries[outPath]) throw new Error(`file [${basename(outPath)}] exists`);
-            createFile(outPath, body, mimeType(item.entry.name), {
-              bodyEncoding: "base64",
-              size: item.bytes.byteLength,
-            });
-          }
-        }
-        tasks.push(await taskStore.addTask(dstMount ? "decompress_upload" : "decompress", {
-          creator,
-          name: `decompress ${srcPath} to ${targetRoot}`,
-          status: "completed",
-          totalBytes: entries.reduce((sum, item) => sum + Number(item.bytes.byteLength || 0), 0),
-        }));
-      }
-      await saveState();
-      return jsonResponse(success({ task: tasks }));
-    } catch (error) {
-      const message = error?.message || "archive decompress failed";
-      const status = /encrypted archive entry|wrong archive password|not implemented/i.test(message) ? 501 : 500;
-      const task = await taskStore.addTask("decompress", {
-        creator,
-        error: message,
-        name: srcPaths.join(", "),
-        status: "failed",
-      });
-      return jsonResponse(failure(message, status, { task }), status);
-    }
   },
 });
 

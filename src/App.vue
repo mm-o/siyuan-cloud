@@ -9,9 +9,36 @@ import Dock from '@/components/Dock.vue'
 import FileTab from '@/components/FileTab.vue'
 import PreviewTab from '@/components/PreviewTab.vue'
 import { usePlugin } from '@/main'
-import { FEISHU_DOCS } from '@/utils/feishuDocs.generated'
 import { OPENLIST_APP_ICON_SVG, OPENLIST_ICON_ID_APP, registerOpenListIcons } from '@/utils/icon'
-import { privateBase, withOpenListAuthQuery } from '@/utils/request'
+import { privateBase } from '@/utils/request'
+
+const DOCS_SITE_BASE = 'https://docs.745201.xyz'
+const DRIVER_DOC_SLUGS: Record<string, string> = {
+  '115 Cloud': 'driver-115-cloud',
+  '115 Open': 'driver-115-open',
+  '115 Share': 'driver-115-share',
+  '123Pan': 'driver-123pan',
+  '189Cloud': 'driver-189cloud',
+  '189CloudPC': 'driver-189cloud',
+  '189CloudTV': 'driver-189cloud',
+  AliyundriveOpen: 'driver-aliyundrive',
+  BaiduNetdisk: 'driver-baidu',
+  Doge: 'driver-dogecloud',
+  'GitHub Releases': 'driver-github-releases',
+  Local: 'driver-local',
+  OneDrive: 'driver-onedrive',
+  OpenList: 'driver-openlist',
+  AListV3: 'driver-openlist',
+  Quark: 'driver-quark-uc',
+  UC: 'driver-quark-uc',
+  QuarkOpen: 'driver-quark-uc',
+  QuarkTV: 'driver-quark-uc',
+  UCTV: 'driver-quark-uc',
+  S3: 'driver-s3',
+  WebDav: 'driver-webdav',
+  SiYuanWorkspace: 'driver-workspace',
+  WPS: 'driver-wps',
+}
 
 const plugin = usePlugin()
 let dockApp: ReturnType<typeof createApp> | null = null
@@ -22,13 +49,6 @@ const previewModuleTabs = new WeakMap<Element, ReturnType<typeof createApp>>()
 
 function t(key: string) {
   return String((plugin.i18n as Record<string, string>)?.[key] || key)
-}
-
-function docLang() {
-  const siyuanLang = String((window as any).siyuan?.config?.lang || '')
-  if (siyuanLang.startsWith('zh'))
-    return 'zh_CN'
-  return t('openHelp') === '打开说明' ? 'zh_CN' : 'en_US'
 }
 
 function openUrl(url?: string) {
@@ -48,19 +68,18 @@ function normalizeDriverName(value: string) {
 }
 
 function loadDocList() {
-  const locale = docLang()
-  const roots = FEISHU_DOCS.roots[locale]
-  const apiHref = withOpenListAuthQuery(new URL(`${privateBase}/api/public/api`, location.href).href)
+  const apiHref = new URL(`${privateBase}/api/public/api`, location.href).href
   window._siyuan_cloud_docs = [
-    { key: '/README', icon: '#iconHelp', title: t('openHelp'), desc: t('pluginHelp'), href: roots.readme },
+    { key: '/README', icon: '#iconHelp', title: t('openHelp'), desc: `${DOCS_SITE_BASE}/docs/sipan/overview`, href: `${DOCS_SITE_BASE}/docs/sipan/overview` },
+    { key: '/DRIVERS', icon: '#iconOpenListDatabaseLine', title: t('mountHelp'), desc: `${DOCS_SITE_BASE}/docs/sipan/drivers`, href: `${DOCS_SITE_BASE}/docs/sipan/drivers` },
+    { key: '/CHANGELOG', icon: '#iconHistory', title: t('changelog') === 'changelog' ? 'Changelog' : t('changelog'), desc: `${DOCS_SITE_BASE}/docs/changelog/sipan`, href: `${DOCS_SITE_BASE}/docs/changelog/sipan` },
     { key: '/API', icon: '#iconOpen', title: t('openApi'), desc: '/api/public/api', open: () => openPreviewModule('/api/public/api', 'api.json', apiHref) },
-    ...FEISHU_DOCS.items[locale],
   ]
 }
 
 function openDriverDoc(driver: string) {
-  const locale = docLang()
-  openUrl(FEISHU_DOCS.driverDocs[normalizeDriverName(driver)]?.[locale] || FEISHU_DOCS.roots[locale].drivers)
+  const slug = DRIVER_DOC_SLUGS[normalizeDriverName(driver)]
+  openUrl(slug ? `${DOCS_SITE_BASE}/docs/sipan/drivers/${slug}` : `${DOCS_SITE_BASE}/docs/sipan/drivers`)
 }
 
 function openDock() {

@@ -452,63 +452,6 @@ export const create115Driver = ({ client }) => ({
     };
   },
 
-  async mkdir(storage, relPath) {
-    await waitLimit(storage);
-    await ensureLogin(client, storage);
-    const parent = await resolveFile(client, storage, normalizePath(relPath).replace(/\/[^/]+$/, "") || "/");
-    await requestJson(client, storage, API_DIR_ADD, {
-      body: { cname: basename(relPath), pid: parent.cid || parent.fid || rootId(storage.addition_json) },
-      method: "POST",
-    });
-  },
-
-  async move(storage, relPath, dstRelPath) {
-    await waitLimit(storage);
-    await ensureLogin(client, storage);
-    const item = await resolveFile(client, storage, relPath);
-    const dst = await resolveFile(client, storage, dstRelPath);
-    await requestJson(client, storage, API_FILE_MOVE, {
-      body: { "fid[0]": item.fid || item.cid, pid: dst.cid || dst.fid },
-      method: "POST",
-    });
-  },
-
-  async copy(storage, relPath, dstRelPath) {
-    await waitLimit(storage);
-    await ensureLogin(client, storage);
-    const item = await resolveFile(client, storage, relPath);
-    const dst = await resolveFile(client, storage, dstRelPath);
-    await requestJson(client, storage, API_FILE_COPY, {
-      body: { "fid[0]": item.fid || item.cid, pid: dst.cid || dst.fid },
-      method: "POST",
-    });
-  },
-
-  async remove(storage, relPath) {
-    await waitLimit(storage);
-    await ensureLogin(client, storage);
-    const item = await resolveFile(client, storage, relPath);
-    await requestJson(client, storage, API_FILE_DELETE, {
-      body: { "fid[0]": item.fid || item.cid },
-      method: "POST",
-    });
-  },
-
-  async rename(storage, relPath, newName) {
-    await waitLimit(storage);
-    await ensureLogin(client, storage);
-    const item = await resolveFile(client, storage, relPath);
-    const id = item.fid || item.cid;
-    await requestJson(client, storage, API_FILE_RENAME, {
-      body: { fid: id, file_name: newName, [`files_new_name[${id}]`]: newName },
-      method: "POST",
-    });
-  },
-
-  async put() {
-    throw new Error("115 Cloud upload is not implemented in the SiYuan kernel port yet");
-  },
-
   async details(storage) {
     await waitLimit(storage);
     await ensureLogin(client, storage);

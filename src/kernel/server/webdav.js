@@ -1,9 +1,5 @@
-import { normalizePath } from "../internal/model/path.js";
+import { basename, normalizePath } from "../internal/model/path.js";
 import { textResponse } from "./common/response.js";
-import {
-  canWebdavManage,
-  canWebdavRead,
-} from "../internal/model/user.js";
 
 const escapeXml = (value) => String(value ?? "")
   .replace(/&/g, "&amp;")
@@ -30,68 +26,120 @@ const propResponse = ({ href, item }) => {
 };
 
 export const createWebDavServer = ({
-  currentUser,
+  driverRuntime,
   getState,
-  cloneEntryTree,
-  createFile,
-  ensureDir,
   isWorkspacePath,
-  moveEntryTree,
+  now = () => new Date().toISOString(),
   readFileResponse,
-  removeEntry,
   requestPath,
-  saveState,
   toObjResp,
   workspaceGet,
   workspaceList,
 }) => {
+  const mountChildEntries = (dirPath) => {
+    const state = getState();
+    if (!driverRuntime) return [];
+    const normalized = normalizePath(dirPath);
+    if (normalized === "/") return driverRuntime.mountEntries(state.storages, now);
+    const prefix = `${normalized}/`;
+    const seen = new Set();
+    return (state.storages || [])
+      .filter((storage) => !storage.disabled && driverRuntime.canHandle(storage))
+      .map((storage) => normalizePath(storage.mount_path || "/"))
+      .filter((mountPath) => mountPath.startsWith(prefix))
+      .map((mountPath) => mountPath.slice(prefix.length).split("/").filter(Boolean)[0])
+      .filter((name) => {
+        if (!name || seen.has(name)) return false;
+        seen.add(name);
+        return true;
+      })
+      .map((name) => ({
+        name,
+        path: normalizePath(`${normalized}/${name}`),
+        is_dir: true,
+        size: 0,
+        modified: now(),
+        created: now(),
+      }));
+  };
+
   const listVirtual = (path) => {
     const state = getState();
     const entry = state.entries[path];
-    if (!entry || !entry.is_dir) return null;
-    const items = entry.children.map((childPath) => state.entries[childPath]).filter(Boolean);
-    if (path === "/") {
-      items.unshift({
+    const items = entry?.is_dir
+      ? entry.children.map((childPath) => state.entries[childPath]).filter(Boolean)
+      : [];
+    const mountChildren = mountChildEntries(path);
+    if (!entry && !mountChildren.length) return null;
+    const merged = [...items];
+    for (const child of mountChildren) {
+      if (!merged.some((item) => item.name === child.name)) merged.unshift(child);
+    }
+    if (path === "/" && !merged.some((item) => item.name === "@workspace")) {
+      merged.unshift({
         name: "@workspace",
         is_dir: true,
         size: 0,
-        modified: new Date().toISOString(),
-        created: new Date().toISOString(),
+        modified: now(),
+        created: now(),
       });
     }
-    return { entry, items };
+    return { entry: entry || { name: basename(path), is_dir: true, size: 0, modified: now() }, items: merged };
   };
 
   const getVirtual = (path) => {
     const state = getState();
     if (path === "/") {
-      return { name: "", is_dir: true, size: 0, modified: new Date().toISOString() };
+      return { name: "", is_dir: true, size: 0, modified: now() };
     }
-    return state.entries[path] || null;
+    if (state.entries[path]) return state.entries[path];
+    if (mountChildEntries(path).length) {
+      return { name: basename(path), is_dir: true, size: 0, modified: now() };
+    }
+    return null;
   };
 
   const propfind = async (request, path) => {
     const fsPath = webdavPath(path);
+    const state = getState();
     let current;
     let children = [];
+    const depth = String(request.headers?.depth || request.headers?.Depth || "1");
     if (isWorkspacePath(fsPath)) {
       const got = await workspaceGet(fsPath);
       if (got.error) return textResponse("", got.error.code || 404);
       current = got.data;
-      if (current.is_dir) {
+      if (current.is_dir && depth !== "0") {
         const listed = await workspaceList(fsPath, { page: 1, per_page: 100000 });
         if (!listed.error) children = listed.data.content || [];
       }
     } else {
-      current = getVirtual(fsPath);
-      const listed = listVirtual(fsPath);
-      if (listed) children = listed.items.map(toObjResp);
+      const mount = driverRuntime?.resolve(state.storages, fsPath);
+      if (mount) {
+        try {
+          current = mount.driver.get
+            ? await mount.driver.get(mount.storage, mount.relPath, { skipLink: true })
+            : null;
+        } catch (_) {
+          current = null;
+        }
+        if (!current && mount.relPath === "/") {
+          current = { name: basename(fsPath), is_dir: true, size: 0, modified: now() };
+        }
+        if (current?.is_dir && depth !== "0" && mount.driver.list) {
+          const listed = await mount.driver.list(mount.storage, mount.relPath, { page: 1, per_page: 100000 });
+          children = listed?.content || [];
+        }
+      } else {
+        current = getVirtual(fsPath);
+        const listed = listVirtual(fsPath);
+        if (listed) children = listed.items.map(toObjResp);
+      }
     }
     if (!current) return textResponse("", 404);
 
     const hrefBase = "/dav" + (fsPath === "/" ? "/" : fsPath);
     const responses = [propResponse({ href: hrefBase, item: current })];
-    const depth = String(request.headers?.depth || request.headers?.Depth || "1");
     if (current.is_dir && depth !== "0") {
       for (const child of children) {
         responses.push(propResponse({
@@ -103,132 +151,21 @@ export const createWebDavServer = ({
     return textResponse(`<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">${responses.join("")}</D:multistatus>`, 207, "application/xml; charset=utf-8");
   };
 
-  const requestBodyText = async (requestMeta) => {
-    const body = requestMeta.body || requestMeta.Body || {};
-    if (body.data !== undefined && body.data !== null) {
-      if (typeof body.data === "string") return body.data;
-      if (typeof body.data.text === "function") return body.data.text();
-      if (body.data instanceof ArrayBuffer) return String.fromCharCode(...new Uint8Array(body.data));
-      if (typeof body.data === "object") return JSON.stringify(body.data);
-    }
-    if (body.string && Array.isArray(body.string.values)) return body.string.values.join("");
-    return "";
-  };
-
-  const headerValue = (requestMeta, name) => {
-    const headers = requestMeta.headers || requestMeta.Headers || {};
-    const lower = name.toLowerCase();
-    for (const [key, value] of Object.entries(headers)) {
-      if (String(key).toLowerCase() !== lower) continue;
-      if (Array.isArray(value)) return value[0] || "";
-      return String(value || "");
-    }
-    return "";
-  };
-
-  const destinationPath = (requestMeta) => {
-    const raw = headerValue(requestMeta, "Destination");
-    if (!raw) return "";
-    try {
-      const parsed = new URL(raw);
-      return webdavPath(parsed.pathname.replace(/^\/plugin\/private\/[^/]+/, ""));
-    } catch (_) {
-      return webdavPath(raw.replace(/^\/plugin\/private\/[^/]+/, ""));
-    }
-  };
-
-  const rejectWorkspaceWrite = (fsPath) => {
-    if (!isWorkspacePath(fsPath)) return null;
-    return textResponse("WebDAV write operations for /@workspace are disabled until SiYuan upload/move support is proven", 501);
-  };
-
-  const lockToken = () => `opaquelocktoken:siyuan-cloud-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-
-  const lockResponse = (token) => textResponse([
-    `<?xml version="1.0" encoding="utf-8"?>`,
-    `<D:prop xmlns:D="DAV:"><D:lockdiscovery><D:activelock>`,
-    `<D:locktype><D:write/></D:locktype><D:lockscope><D:exclusive/></D:lockscope>`,
-    `<D:depth>infinity</D:depth><D:timeout>Second-3600</D:timeout>`,
-    `<D:locktoken><D:href>${escapeXml(token)}</D:href></D:locktoken>`,
-    `</D:activelock></D:lockdiscovery></D:prop>`,
-  ].join(""), 200, "application/xml; charset=utf-8");
-
   return async (request) => {
     const requestMeta = request.request || request.Request || {};
     const method = String(requestMeta.method || requestMeta.Method || "GET").toUpperCase();
     const path = requestPath(request);
-    const user = currentUser?.(request);
     if (method === "OPTIONS") {
       return {
         ...textResponse("", 204),
         headers: {
-          Allow: ["OPTIONS, GET, HEAD, PROPFIND, MKCOL, PUT, DELETE, COPY, MOVE, LOCK, UNLOCK, PROPPATCH"],
-          DAV: ["1, 2"],
+          Allow: ["OPTIONS, GET, HEAD, PROPFIND"],
+          DAV: ["1"],
         },
       };
     }
-    if (!canWebdavRead(user)) return textResponse("Forbidden", 403);
-    if (["PUT", "MKCOL", "MOVE", "COPY", "DELETE", "PROPPATCH"].includes(method) && !canWebdavManage(user)) {
-      return textResponse("Forbidden", 403);
-    }
     if (method === "PROPFIND") return propfind(requestMeta, path);
     if (method === "GET" || method === "HEAD") return readFileResponse(webdavPath(path), request);
-    if (method === "MKCOL") {
-      const fsPath = webdavPath(path);
-      const rejected = rejectWorkspaceWrite(fsPath);
-      if (rejected) return rejected;
-      ensureDir(fsPath);
-      await saveState();
-      return textResponse("", 201);
-    }
-    if (method === "PUT") {
-      const fsPath = webdavPath(path);
-      const rejected = rejectWorkspaceWrite(fsPath);
-      if (rejected) return rejected;
-      createFile(fsPath, await requestBodyText(requestMeta), headerValue(requestMeta, "Content-Type"));
-      await saveState();
-      return textResponse("", 201);
-    }
-    if (method === "DELETE") {
-      const fsPath = webdavPath(path);
-      const rejected = rejectWorkspaceWrite(fsPath);
-      if (rejected) return rejected;
-      removeEntry(fsPath);
-      await saveState();
-      return textResponse("", 204);
-    }
-    if (method === "COPY" || method === "MOVE") {
-      const srcPath = webdavPath(path);
-      const dstPath = destinationPath(requestMeta);
-      const rejected = rejectWorkspaceWrite(srcPath) || rejectWorkspaceWrite(dstPath);
-      if (rejected) return rejected;
-      if (!dstPath) return textResponse("missing Destination header", 400);
-      if (method === "COPY") cloneEntryTree(srcPath, dstPath);
-      if (method === "MOVE") moveEntryTree(srcPath, dstPath);
-      await saveState();
-      return textResponse("", 201);
-    }
-    if (method === "LOCK") {
-      const fsPath = webdavPath(path);
-      const token = lockToken(fsPath);
-      const state = getState();
-      state.webdav_locks = state.webdav_locks || {};
-      state.webdav_locks[token] = { path: fsPath, created: new Date().toISOString() };
-      await saveState();
-      const response = lockResponse(token);
-      response.headers["Lock-Token"] = [`<${token}>`];
-      return response;
-    }
-    if (method === "UNLOCK") {
-      const state = getState();
-      const token = headerValue(requestMeta, "Lock-Token").replace(/[<>]/g, "");
-      if (state.webdav_locks && token) delete state.webdav_locks[token];
-      await saveState();
-      return textResponse("", 204);
-    }
-    if (method === "PROPPATCH") {
-      return textResponse(`<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:"/>`, 207, "application/xml; charset=utf-8");
-    }
-    return textResponse("method not allowed", 405);
+    return textResponse("read-only mode: WebDAV write operations are disabled", 405);
   };
 };

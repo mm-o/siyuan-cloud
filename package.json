@@ -15,9 +15,8 @@
     "release:patch": "node ./release.js --mode=patch",
     "release:minor": "node ./release.js --mode=minor",
     "release:major": "node ./release.js --mode=major",
-    "release:with-docs": "pnpm docs:feishu && node ./release.js",
     "build": "vite build",
-    "docs:feishu": "node ./scripts/feishu-doc-sync.mjs",
+    "typecheck": "tsc --noEmit",
     "test:kernel": "node ./scripts/kernel-route-smoke.mjs",
     "test:preview-modules": "node --experimental-strip-types ./scripts/preview-modules-smoke.mjs"
   },

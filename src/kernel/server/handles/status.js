@@ -15,6 +15,8 @@ const ADAPTERS = [
   "webdav",
   "s3",
   "115_cloud",
+  "115_open",
+  "115_share",
   "onedrive",
   "123pan",
   "baidu_netdisk",
@@ -33,20 +35,14 @@ const ADAPTERS = [
 
 const STAGES = [
   ["kernel", "done"],
-  ["auth", "done"],
   ["fs", "done"],
   ["search-index", "active"],
-  ["torrent", "active"],
-  ["archive", "active"],
+  ["archive", "done"],
   ["streaming-proxy", "done"],
   ["admin", "done"],
-  ["meta", "done"],
-  ["security", "active"],
-  ["share", "done"],
-  ["task", "active"],
-  ["real-adapter", "active"],
-  ["webdav", "active"],
-  ["s3", "active"],
+  ["real-adapter", "done"],
+  ["webdav", "done"],
+  ["s3", "done"],
 ];
 
 const getSyncInfo = async (client) => {
@@ -100,11 +96,10 @@ export const createStatusPayload = async ({
   const handlers = handlersRef();
   return {
     ok: true,
+    mode: "read-only",
     version: OPENLIST_VERSION,
-    users: state.users.length,
     entries: Object.keys(state.entries).length,
     storages: state.storages.length,
-    sharings: state.sharings.length,
     adapters: [...ADAPTERS],
     storage: await getSyncInfo(client),
     routes: Object.keys(handlers).sort(),

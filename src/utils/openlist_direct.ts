@@ -140,28 +140,6 @@ async function resolveDirectMount(path: string) {
   return (await directMounts()).find(item => clean === item.mountPath || clean.startsWith(`${item.mountPath.replace(/\/$/, '')}/`)) || null
 }
 
-async function sameDirectMount(srcPath: string, dstPath: string) {
-  const src = await resolveDirectMount(srcPath)
-  const dst = await resolveDirectMount(dstPath)
-  return src && dst === src ? src : null
-}
-
-async function mutateDirect(path: string, run: (mount: DirectMount) => Promise<unknown>) {
-  const mount = await resolveDirectMount(path)
-  if (!mount)
-    return null
-  await run(mount)
-  return ok(null)
-}
-
-async function transferDirect(api: '/fs/copy' | '/fs/move', srcDir: string, dstDir: string, names: string[]) {
-  const mount = await sameDirectMount(srcDir, dstDir)
-  if (!mount)
-    return null
-  await request(mount, api, { src_dir: directPath(srcDir, mount), dst_dir: directPath(dstDir, mount), names })
-  return ok({ tasks: [] })
-}
-
 export async function clearOpenListDirectCache() {
   cachedMounts = null
 }
@@ -220,44 +198,4 @@ export async function getOpenListDirect(path: string) {
   } catch (error) {
     return fail(error instanceof Error ? error.message : String(error))
   }
-}
-
-export async function mkdirOpenListDirect(path: string) {
-  return mutateDirect(path, mount => request(mount, '/fs/mkdir', { path: directPath(path, mount) }))
-}
-
-export async function renameOpenListDirect(path: string, name: string) {
-  return mutateDirect(path, mount => request(mount, '/fs/rename', { path: directPath(path, mount), name }))
-}
-
-export async function removeOpenListDirect(dir: string, names: string[]) {
-  return mutateDirect(dir, mount => request(mount, '/fs/remove', { dir: directPath(dir, mount), names }))
-}
-
-export async function moveOpenListDirect(srcDir: string, dstDir: string, names: string[]) {
-  return transferDirect('/fs/move', srcDir, dstDir, names)
-}
-
-export async function copyOpenListDirect(srcDir: string, dstDir: string, names: string[]) {
-  return transferDirect('/fs/copy', srcDir, dstDir, names)
-}
-
-export async function writeOpenListDirect(path: string, data: string | File | Blob = '', overwrite = false) {
-  const mount = await resolveDirectMount(path)
-  if (!mount)
-    return null
-  const headers: Record<string, string> = {
-    'File-Path': encodeURIComponent(directPath(path, mount)),
-    Password: String(mount.addition.meta_password || ''),
-    Overwrite: overwrite.toString(),
-  }
-  if (mount.addition.token || mount.addition.Token)
-    headers.Authorization = String(mount.addition.token || mount.addition.Token)
-  const response = await fetch(`${mount.address}/api/fs/put`, {
-    method: 'PUT',
-    headers,
-    body: data,
-  })
-  const payload = await response.json()
-  return payload.code && payload.code !== 200 ? fail(payload.message || `OpenList code ${payload.code}`, payload.code) : ok(null)
 }

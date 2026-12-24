@@ -173,7 +173,7 @@ async function localDevices(mountPath: string) {
       roots.push({ name: '~', root: home })
     for (const base of platform === 'darwin' ? ['/Volumes'] : ['/mnt', '/media']) {
       try {
-        const entries = await withTimeout(fs.readdir(base, { withFileTypes: true }), `readdir timeout: ${base}`)
+        const entries = await withTimeout<any[]>(fs.readdir(base, { withFileTypes: true }), `readdir timeout: ${base}`)
         for (const entry of entries) {
           if (entry.name.startsWith('.') || !entry.isDirectory())
             continue
@@ -196,7 +196,7 @@ async function localDevices(mountPath: string) {
 
 async function toEntry(target: string, name: string, openListPath: string) {
   const fs = fsMod()
-  const stat = await withTimeout(fs.stat(target), `stat timeout: ${target}`)
+  const stat = await withTimeout<any>(fs.stat(target), `stat timeout: ${target}`)
   const isDir = stat.isDirectory()
   return {
     name,
@@ -233,7 +233,7 @@ export async function listLocal(path: string, page = 1, perPage = 0) {
     }
     const fs = fsMod()
     const pathApi = pathMod()
-    const entries = await withTimeout(fs.readdir(resolved.target, { withFileTypes: true }), `readdir timeout: ${resolved.target}`)
+    const entries = await withTimeout<any[]>(fs.readdir(resolved.target, { withFileTypes: true }), `readdir timeout: ${resolved.target}`)
     const content = (await Promise.all(entries
       .filter((entry: any) => !SYSTEM_NAMES.has(entry.name))
       .map((entry: any) => toEntry(pathApi.join(resolved.target, entry.name), entry.name, joinOpenListPath(path, entry.name)).catch(() => null))))
@@ -292,108 +292,4 @@ export async function readLocalFileBytes(path: string) {
     return null
   const buffer = await fsMod().readFile((resolved as any).target)
   return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
-}
-
-export async function mkdirLocal(path: string) {
-  const resolved = await resolveLocalPath(path)
-  if (!resolved)
-    return null
-  if ((resolved as any).virtualRoot)
-    return fail('cannot modify local device root', 400)
-  await fsMod().mkdir(resolved.target, { recursive: true })
-  return ok(null)
-}
-
-export async function removeLocal(dir: string, names: string[]) {
-  const resolved = await resolveLocalPath(dir)
-  if (!resolved)
-    return null
-  if ((resolved as any).virtualRoot)
-    return fail('cannot remove local device root', 400)
-  const pathApi = pathMod()
-  for (const name of names) {
-    const target = pathApi.resolve(resolved.target, pathApi.basename(String(name || '')))
-    await fsMod().rm(target, { recursive: true, force: true })
-  }
-  return ok(null)
-}
-
-export async function renameLocal(path: string, name: string) {
-  const resolved = await resolveLocalPath(path)
-  if (!resolved)
-    return null
-  if ((resolved as any).virtualRoot)
-    return fail('cannot rename local device root', 400)
-  await fsMod().rename(resolved.target, pathMod().join(pathMod().dirname(resolved.target), pathMod().basename(name)))
-  return ok(null)
-}
-
-export async function copyLocal(srcDir: string, dstDir: string, names: string[]) {
-  const src = await resolveLocalPath(srcDir)
-  const dst = await resolveLocalPath(dstDir)
-  if (!src || !dst)
-    return null
-  if ((src as any).virtualRoot || (dst as any).virtualRoot)
-    return fail('cannot copy local device root', 400)
-  const fs = fsMod()
-  const path = pathMod()
-  await fs.mkdir(dst.target, { recursive: true })
-  for (const name of names) {
-    const clean = path.basename(String(name || ''))
-    const from = path.join(src.target, clean)
-    const to = path.join(dst.target, clean)
-    if (fs.cp)
-      await fs.cp(from, to, { force: false, recursive: true })
-    else {
-      const stat = await fs.stat(from)
-      if (stat.isDirectory())
-        throw new Error('local directory copy requires fs.cp support')
-      await fs.copyFile(from, to)
-    }
-  }
-  return ok({ tasks: [] })
-}
-
-export async function moveLocal(srcDir: string, dstDir: string, names: string[]) {
-  const src = await resolveLocalPath(srcDir)
-  const dst = await resolveLocalPath(dstDir)
-  if (!src || !dst)
-    return null
-  if ((src as any).virtualRoot || (dst as any).virtualRoot)
-    return fail('cannot move local device root', 400)
-  const fs = fsMod()
-  const path = pathMod()
-  await fs.mkdir(dst.target, { recursive: true })
-  for (const name of names) {
-    const clean = path.basename(String(name || ''))
-    const from = path.join(src.target, clean)
-    const to = path.join(dst.target, clean)
-    try {
-      await fs.rename(from, to)
-    } catch (error: any) {
-      if (error?.code !== 'EXDEV')
-        throw error
-      if (fs.cp)
-        await fs.cp(from, to, { force: false, recursive: true })
-      else
-        await fs.copyFile(from, to)
-      await fs.rm(from, { recursive: true, force: true })
-    }
-  }
-  return ok({ tasks: [] })
-}
-
-export async function writeLocal(path: string, data: string | File | Blob = '') {
-  const resolved = await resolveLocalPath(path)
-  if (!resolved)
-    return null
-  if ((resolved as any).virtualRoot)
-    return fail('cannot write local device root', 400)
-  const fs = fsMod()
-  await fs.mkdir(pathMod().dirname(resolved.target), { recursive: true })
-  const bytes = typeof data === 'string'
-    ? data
-    : new Uint8Array(await data.arrayBuffer())
-  await fs.writeFile(resolved.target, bytes)
-  return ok(null)
 }

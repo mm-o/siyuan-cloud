@@ -173,22 +173,4 @@ export const createWebDavDriver = ({ client }) => ({
   async read(storage, relPath) {
     return { link: link(storage, relPath) };
   },
-  async mkdir(storage, relPath) {
-    await mkdirAll(client, storage, relPath);
-  },
-  async move(storage, relPath, dstRelPath) {
-    await renamePath(client, storage, relPath, normalizePath(join(dstRelPath, basename(relPath))));
-  },
-  async copy(storage, relPath, dstRelPath) {
-    await copyPath(client, storage, relPath, normalizePath(join(dstRelPath, basename(relPath))));
-  },
-  async remove(storage, relPath) {
-    await removeAll(client, storage, relPath);
-  },
-  async rename(storage, relPath, newName) {
-    await renamePath(client, storage, relPath, normalizePath(join(dirname(relPath), newName)));
-  },
-  async put(storage, relPath, content, mime, options = {}) {
-    await writeStream(client, storage, relPath, content, mime, options);
-  },
 });

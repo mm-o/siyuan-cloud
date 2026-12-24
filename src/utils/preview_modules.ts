@@ -258,7 +258,7 @@ async function previewModuleInstalledAssets() {
   const payload = await response.json().catch(() => null)
   if (payload?.code !== 0 || !Array.isArray(payload?.data))
     return null
-  return new Set(payload.data
+  return new Set<string>(payload.data
     .filter((item: any) => item?.name)
     .map((item: any) => String(item.name)))
 }
@@ -299,7 +299,7 @@ async function previewModuleAssetBlob(asset: PreviewModuleAsset) {
 
 export function rewritePreviewModuleScript(code: string) {
   return code
-    .replaceAll(/(["'])\/npm\//g, '$1https://cdn.jsdelivr.net/npm/')
-    .replaceAll(/(["'])\/node\//g, '$1https://esm.sh/node/')
-    .replaceAll(/(["'])\/(@file-viewer\/[^"']+)/g, '$1https://esm.sh/$2')
+    .replace(/(["'])\/npm\//g, '$1https://cdn.jsdelivr.net/npm/')
+    .replace(/(["'])\/node\//g, '$1https://esm.sh/node/')
+    .replace(/(["'])\/(@file-viewer\/[^"']+)/g, '$1https://esm.sh/$2')
 }

@@ -1,6 +1,6 @@
 import { persistAddition } from "../common.js";
 import { forwardProxy } from "../http.js";
-import { rsaEncode, utf8Bytes } from "./upload.js";
+import { rsaEncode, utf8Bytes } from "./rsa.js";
 
 const USER_AGENT = "Mozilla/5.0 (Macintosh; Apple macOS 26_1_0) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36 Chrome/142.0.0.0 OpenList/425.6.30";
 

@@ -37,29 +37,7 @@
       @change.stop
       @contextmenu.stop
     >
-      <template v-if="currentTab === 'tasks'">
-        <div class="ol-mount-list">
-          <div class="ol-mount-form">
-            <label class="ol-field">
-              <span>{{ t('taskType') }}</span>
-              <select v-model="taskType" class="b3-select">
-                <option v-for="type in taskTypes" :key="type" :value="type">{{ taskTypeLabel(type) }}</option>
-              </select>
-            </label>
-            <label class="ol-field">
-              <span>{{ t('taskStatus') }}</span>
-              <select v-model="taskDone" class="b3-select">
-                <option value="undone">{{ t('taskUndone') }}</option>
-                <option value="done">{{ t('taskDone') }}</option>
-              </select>
-            </label>
-          </div>
-          <DockRow v-if="!taskItems.length" icon="#iconOpenListListTodo" :title="t('taskEmpty')" :desc="`${taskTypeLabel(taskType)} / ${taskDone === 'done' ? t('taskDone') : t('taskUndone')}`" />
-          <DockRow v-for="item in taskItems" :key="item.id" icon="#iconOpenListListTodo" :title="item.name || item.id" :desc="taskDetail(item)" :tags="taskTags(item)" :actions="taskActions(item)" />
-        </div>
-      </template>
-
-      <template v-else-if="currentTab === 'tools'">
+      <template v-if="currentTab === 'tools'">
         <div v-if="!activeTool" class="ol-mount-list">
           <DockRow v-for="tool in toolLaunchers" :key="tool.key" :icon="tool.icon" :title="tool.title" :desc="tool.desc" :tags="tool.tags" :actions="tool.actions" :open="tool.open" />
         </div>
@@ -89,19 +67,6 @@
             <DockSectionHeader icon="#iconOpenListExternalLink" :title="t('externalPreviews')" :actions="sectionActions.external" />
             <textarea v-model="externalPreviews" class="b3-text-field ol-addition" spellcheck="false" :placeholder="t('externalPreviewsHelp')" />
           </div>
-
-          <div v-else-if="activeTool === 'torrent'" class="ol-mount-form">
-            <DockSectionHeader icon="#iconOpenListListTodo" :title="t('torrentTools')" :actions="sectionActions.torrent" />
-            <label class="ol-field">
-              <span>{{ t('torrentPath') }}</span>
-              <input v-model="torrentPath" class="b3-text-field" type="text" :placeholder="t('torrentPathPlaceholder')">
-            </label>
-            <label class="ol-field">
-              <span>{{ t('torrentData') }}</span>
-              <textarea v-model="torrentData" class="b3-text-field ol-addition" spellcheck="false" :placeholder="t('torrentDataPlaceholder')" />
-            </label>
-            <textarea v-if="torrentResult" class="b3-text-field ol-addition" readonly spellcheck="false" :value="torrentResult" />
-          </div>
         </div>
       </template>
 
@@ -109,7 +74,7 @@
         <div class="ol-mount-list">
           <DockRow :icon="statusIcon" :title="statusTitle" :desc="statusDetail" />
           <DockRow icon="#iconOpenListFileCog" :title="t('stateFile')" :desc="storageInfo.state_file || '/storage/petal/siyuan-cloud/config.json'" />
-          <DockRow icon="#iconOpenListRefreshCw" :title="t('sync')" :desc="storageSyncLabel" />
+          <DockRow icon="#iconOpenListRefreshCw" :title="t('sync')" :desc="storageSyncLabel" :tags="storageSyncTags" :actions="storageSyncActions" />
           <DockRow v-for="item in docItems" :key="item.key" :icon="item.icon" :title="item.title" :desc="item.desc" :href="item.href" :open="item.open" />
         </div>
       </template>
@@ -209,66 +174,6 @@
           </template>
         </div>
       </template>
-
-      <template v-else-if="currentTab === 'users'">
-        <div class="ol-mount-list">
-          <DockRow v-for="(item, index) in userItems" :key="item.id || item.username" :style="{ order: index * 2 }" icon="#iconOpenListUsers" :title="item.username" :desc="userDetail(item)" :tags="userTags(item)" :actions="userActions(item)">
-              <template #tags>
-                <button v-if="item.otp" class="b3-chip b3-chip--small" type="button" @click.stop="cancelUser2fa(item)">{{ t('userCancel2fa') }}</button>
-              </template>
-          </DockRow>
-          <DockRow v-if="!userFormOpen" :style="{ order: userItems.length * 2 }" icon="#iconOpenListPlus" :title="t('userAdd')" :desc="t('userAddHelp')" :open="openAddUser" />
-          <div v-else class="ol-mount-form" :style="{ order: userFormOrder }">
-              <label class="ol-field"><span>{{ t('verifyUsername') }}</span><input v-model="userForm.username" class="b3-text-field" type="text"></label>
-              <label class="ol-field"><span>{{ t('verifyPassword') }}</span><input v-model="userForm.password" class="b3-text-field" type="password" :placeholder="t('userPasswordPlaceholder')"></label>
-              <label class="ol-field"><span>{{ t('userBasePath') }}</span><input v-model="userForm.base_path" class="b3-text-field" type="text"></label>
-              <div class="ol-driver-fields">
-                <button class="b3-list-item b3-list-item--narrow" type="button" @pointerdown.prevent.stop @click.stop="userPermissionOpen = !userPermissionOpen">
-                  <span class="b3-list-item__text">{{ t('userPermission') }}</span>
-                  <span class="b3-list-item__meta b3-list-item__meta--ellipsis ariaLabel" :aria-label="userPermissionFormSummary()">{{ userPermissionFormSummary() }}</span>
-                  <span class="b3-list-item__action ol-fold-action" :aria-label="userPermissionOpen ? t('collapse') : t('expand')">
-                    <svg class="b3-list-item__arrow" :class="{ 'b3-list-item__arrow--open': userPermissionOpen }"><use xlink:href="#iconOpenListChevronRight" /></svg>
-                  </span>
-                </button>
-                <div v-if="userPermissionOpen" class="ol-driver-fields">
-                  <label v-for="(permission, index) in userPermissionOptions" :key="permission" class="b3-list-item b3-list-item--narrow">
-                    <span class="b3-list-item__text">{{ userPermissionLabel(permission) }}</span>
-                    <input class="b3-switch fn__flex-center" type="checkbox" :checked="userPermissionChecked(index)" @change="onUserPermissionChange(index, $event)">
-                  </label>
-                </div>
-              </div>
-              <label class="b3-list-item b3-list-item--narrow"><span class="b3-list-item__text">{{ t('userDisabled') }}</span><input v-model="userForm.disabled" class="b3-switch fn__flex-center" type="checkbox"></label>
-              <div class="ol-mount-form__actions">
-                <button class="b3-button b3-button--outline" type="button" @click="closeUserForm">{{ t('cancel') }}</button>
-                <button class="b3-button" type="button" @click="saveUser">{{ t('confirmAction') }}</button>
-              </div>
-          </div>
-          <DockRow v-if="!userItems.length" icon="#iconOpenListUsers" :title="t('userEmpty')" />
-        </div>
-      </template>
-
-      <template v-else>
-        <div class="ol-mount-list">
-          <DockRow v-for="(item, index) in shareItems" :key="item.id || item.sid" :style="{ order: index * 2 }" icon="#iconOpenListShare2" :title="item.remark || item.id" :desc="shareDescription(item)" :detail="shareDetail(item)" :tags="shareTags(item)" :actions="shareActions(item)" />
-          <div v-if="shareFormOpen" class="ol-mount-form" :style="{ order: shareFormOrder }">
-              <label class="ol-field"><span>{{ t('shareId') }}</span><input v-model="shareForm.new_id" class="b3-text-field" type="text"></label>
-              <label class="ol-field"><span>{{ t('shareFiles') }}</span><textarea v-model="shareForm.files" class="b3-text-field ol-addition" spellcheck="false" :placeholder="t('shareFilesPlaceholder')" /></label>
-              <label class="ol-field"><span>{{ t('shareRemark') }}</span><input v-model="shareForm.remark" class="b3-text-field" type="text"></label>
-              <label class="ol-field"><span>{{ t('sharePwd') }}</span><input v-model="shareForm.pwd" class="b3-text-field" type="text" :placeholder="t('sharePasswordPlaceholder')"></label>
-              <label class="ol-field"><span>{{ t('shareMaxAccessed') }}</span><input v-model.number="shareForm.max_accessed" class="b3-text-field" type="number" min="0"></label>
-              <label class="ol-field"><span>{{ t('shareAccessed') }}</span><input v-model.number="shareForm.accessed" class="b3-text-field" type="number" min="0"></label>
-              <label class="ol-field"><span>{{ t('shareExpires') }}</span><input v-model="shareForm.expires" class="b3-text-field" type="text" placeholder="yyyy-MM-dd HH:mm:ss"></label>
-              <label class="ol-field"><span>{{ t('shareReadme') }}</span><textarea v-model="shareForm.readme" class="b3-text-field ol-addition" spellcheck="false" /></label>
-              <label class="ol-field"><span>{{ t('shareHeader') }}</span><textarea v-model="shareForm.header" class="b3-text-field ol-addition" spellcheck="false" /></label>
-              <label class="b3-list-item b3-list-item--narrow"><span class="b3-list-item__text">{{ t('shareDisabled') }}</span><input v-model="shareForm.disabled" class="b3-switch fn__flex-center" type="checkbox"></label>
-              <div class="ol-mount-form__actions">
-                <button class="b3-button b3-button--outline" type="button" @click="closeShareForm">{{ t('cancel') }}</button>
-                <button class="b3-button" type="button" @click="saveShare">{{ t('confirmAction') }}</button>
-              </div>
-          </div>
-          <DockRow v-if="!shareItems.length" icon="#iconOpenListShare2" :title="t('shareEmpty')" />
-        </div>
-      </template>
     </main>
   </section>
 </template>
@@ -294,16 +199,12 @@ import {
 import { useDock } from '@/utils/dock'
 import {
   copyOpenListItemLink,
-  deleteOpenListSelection,
-  downloadOpenListItem,
-  fallbackTranslator,
   itemOpenListPath,
   joinOpenListPath,
   normalizeOpenListPath,
   openListDragHtml,
   openOpenListFileItemMenu,
   openListDocumentLink,
-  shareOpenListSelection,
 } from '@/utils/file_actions'
 import {
   openListDriverIconHref,
@@ -469,14 +370,10 @@ const {
   mountCreating,
   mountFormOpen,
   openAddMount,
-  openAddUser,
   docItems,
   openDriverHelpDoc,
   openFileManager,
   openEditMount,
-  openEditShare,
-  openShareMenu,
-  openEditUser,
   previewModuleActions,
   previewModuleDescription,
   previewModuleFeatureRows,
@@ -484,51 +381,23 @@ const {
   previewModuleTags,
   refreshDriverQrCode,
   submitDriverSmsCode,
-  saveShare,
-  saveUser,
   previewModuleCategoryActions,
   previewModuleCategoryTags,
   selectedStorageId,
-  shareDescription,
-  shareDetail,
-  shareForm,
-  shareFormOpen,
-  shareItems,
-  shareTags,
   sectionActions,
   statusDetail,
   statusIcon,
   statusTitle,
   storageDescription,
   storageInfo,
+  storageSyncActions,
   storageSyncLabel,
+  storageSyncTags,
   storageTags,
   submitMount,
   t,
   tabs,
-  taskActions,
-  taskDetail,
-  taskDone,
-  taskItems,
-  taskTags,
-  taskType,
-  taskTypeLabel,
-  taskTypes,
-  torrentData,
-  torrentPath,
-  torrentResult,
   toggleMount,
-  toggleUser,
-  toggleUserPermission,
-  userDetail,
-  userForm,
-  userFormOpen,
-  userItems,
-  userPermissionChecked,
-  userPermissionFormSummary,
-  userPermissionLabel,
-  userPermissionOptions,
-  userTags,
   verifyAddition,
   verifyDriver,
   verifyMountPath,
@@ -554,7 +423,6 @@ const toolLaunchers = computed(() => [
   { key: 'index', icon: '#iconOpenListSearch', title: t('indexTools'), desc: t('toolIndexDesc'), actions: sectionActions.value.tools, open: () => openTool('index') },
   { key: 'config', icon: '#iconOpenListWrench', title: t('configImportExport'), desc: t('toolConfigDesc'), open: () => openTool('config') },
   { key: 'external-previews', icon: '#iconOpenListExternalLink', title: t('externalPreviews'), desc: t('toolExternalPreviewDesc'), open: () => openTool('external-previews') },
-  { key: 'torrent', icon: '#iconOpenListListTodo', title: t('torrentTools'), desc: t('toolTorrentDesc'), open: () => openTool('torrent') },
 ])
 const activeToolTitle = computed(() => toolLaunchers.value.find(tool => tool.key === activeTool.value)?.title || '')
 const togglePreviewModuleFeatures = (key: string) => {
@@ -563,18 +431,11 @@ const togglePreviewModuleFeatures = (key: string) => {
     : [key]
 }
 
-const onUserPermissionChange = (index: number, event: Event) => {
-  toggleUserPermission(index, (event.target as HTMLInputElement | null)?.checked === true)
-}
-
 const pageActionMap: Record<string, keyof typeof sectionActions.value> = {
   mounts: 'mounts',
-  shares: 'shares',
   status: 'about',
-  tasks: 'tasks',
-  users: 'users',
 }
-const compactTabs = new Set(['mounts', 'users', 'shares', 'tasks', 'tools', 'status'])
+const compactTabs = new Set(['mounts', 'tools', 'status'])
 
 const currentPage = computed(() => tabs.find(tab => tab.key === currentTab.value) || tabs[0])
 const compactView = computed({
@@ -623,16 +484,8 @@ const mountEntries = computed(() => [
   mountFormOpen.value && !selectedStorageId.value ? { type: 'form', key: 'form' } : { type: 'add', key: 'add' },
 ])
 const LOADING_ROW = '<li class="b3-list-item"><span class="b3-list-item__toggle fn__hidden"></span><span class="b3-list-item__text"><span class="ol-loading"></span></span></li>'
-const formOrder = (items: any[], selected: any, key: (item: any) => any) => {
-  const index = items.findIndex(item => String(key(item)) === String(selected))
-  return index >= 0 ? index * 2 + 1 : items.length * 2 + 1
-}
-const userFormOrder = computed(() => formOrder(userItems.value, userForm.value.id, item => item.id || item.username))
-const shareFormOrder = computed(() => formOrder(shareItems.value, shareForm.value.id, item => item.id || item.sid))
 const openMount = (item: any) => openFileManager(mountPath(item))
 const mountActions = (item: any) => [{ key: 'edit', icon: '#iconOpenListPencil', label: t('mountEdit'), run: () => openEditMount(item) }, { key: 'toggle', icon: item.disabled ? '#iconOpenListEye' : '#iconOpenListEyeOff', label: item.disabled ? t('mountEnable') : t('mountDisable'), run: () => toggleMount(item) }, { key: 'delete', icon: '#iconOpenListTrash2', label: t('mountDelete'), run: () => deleteMount(item) }]
-const shareActions = (item: any) => [{ key: 'copy', icon: '#iconOpenListCopy', label: t('copyRoute'), run: () => copyShare(item) }, { key: 'more', icon: '#iconOpenListMoreHorizontal', label: t('more'), run: event => openShareMenu(item, event as MouseEvent | KeyboardEvent) }]
-const userActions = (item: any) => [{ key: 'edit', icon: '#iconOpenListPencil', label: t('userEdit'), run: () => openEditUser(item) }, { key: 'toggle', icon: item.disabled ? '#iconOpenListEye' : '#iconOpenListEyeOff', label: item.disabled ? t('userEnable') : t('userDisable'), run: () => toggleUser(item) }, ...(Number(item.role) === 1 || Number(item.role) === 2 ? [] : [{ key: 'delete', icon: '#iconOpenListTrash2', label: t('userDelete'), run: () => deleteUser(item) }])]
 
 const rootItems = ref<DockTreeItem[]>([])
 const childrenByPath = ref<Record<string, DockTreeItem[]>>({})
@@ -641,7 +494,6 @@ const selectedTreePaths = ref<string[]>([])
 const currentProvider = ref('')
 const loadingPath = ref('')
 const mountMoreOpen = ref(false)
-const userPermissionOpen = ref(false)
 const secretVisible = ref<Record<string, boolean>>({})
 const loading = ref(false)
 const lastError = ref('')
@@ -657,10 +509,6 @@ function driverInputType(field: any) {
 function toggleSecret(name: string) {
   secretVisible.value[name] = !secretVisible.value[name]
 }
-watch(userFormOpen, (open) => {
-  if (open)
-    userPermissionOpen.value = false
-})
 const treeHtml = computed(() => {
   if (loading.value && !rootItems.value.length)
     return `<ul class="b3-list b3-list--background">${LOADING_ROW}</ul>`
@@ -842,19 +690,6 @@ const selectedTreeItems = computed(() =>
   visibleNodes.value.filter(item => selectedTreePaths.value.includes(treeItemPath(item))),
 )
 
-function clearTreeSelection() {
-  selectedTreePaths.value = []
-}
-
-async function downloadTreeItem(item: DockTreeItem) {
-  try {
-    const tf = fallbackTranslator(t)
-    await downloadOpenListItem({ item, itemPath: treeItemPath, provider: currentProvider.value, tf })
-  } catch (error) {
-    showMessage(error instanceof Error ? error.message : String(error), 4000, 'error')
-  }
-}
-
 async function openPreviewModule(item: DockTreeItem, kind = openListFileKind(item.name, item.is_dir)) {
   const moduleInfo = previewModuleForFile(item.name, kind)
   if (!moduleInfo)
@@ -870,26 +705,6 @@ async function copyTreeLink(item: DockTreeItem, path: string) {
   await copyOpenListItemLink({ item, path, t })
 }
 
-function openTreeInFileManager() {
-  const item = selectedTreeItems.value[0]
-  openFileManager(item?.path || '/')
-}
-
-async function deleteTreeSelection() {
-  await deleteOpenListSelection({
-    clearSelection: clearTreeSelection,
-    currentPath: '/',
-    items: selectedTreeItems.value,
-    refresh: refreshTree,
-    t,
-    tf: fallbackTranslator(t),
-  })
-}
-
-async function shareTreeSelection() {
-  await shareOpenListSelection({ itemPath: treeItemPath, items: selectedTreeItems.value, tf: fallbackTranslator(t) })
-}
-
 function onTreeContextMenu(event: MouseEvent) {
   const li = (event.target as HTMLElement).closest('li[data-path]') as HTMLElement | null
   const node = li ? visibleNodeMap.value.get(li.dataset.path || '') : null
@@ -897,20 +712,13 @@ function onTreeContextMenu(event: MouseEvent) {
     return
   openOpenListFileItemMenu({
     copyLink: copyTreeLink,
-    copySelection: openTreeInFileManager,
-    deleteSelection: deleteTreeSelection,
-    downloadItem: downloadTreeItem,
     event,
     isSelected: isTreeSelected,
     item: node,
     itemPath: treeItemPath,
-    moveSelection: openTreeInFileManager,
     openFile: openNode,
-    renameSelection: openTreeInFileManager,
     selectOnly: selectOnlyTree,
-    shareSelection: shareTreeSelection,
     t,
-    tf: fallbackTranslator(t),
   })
 }
 

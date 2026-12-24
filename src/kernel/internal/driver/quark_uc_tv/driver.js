@@ -438,27 +438,4 @@ export const createQuarkUCTVDriver = ({ client }) => ({
     };
   },
 
-  async mkdir() {
-    throw new Error("QuarkTV mkdir is not implemented by the OpenList driver");
-  },
-
-  async move() {
-    throw new Error("QuarkTV move is not implemented by the OpenList driver");
-  },
-
-  async remove() {
-    throw new Error("QuarkTV remove is not implemented by the OpenList driver");
-  },
-
-  async rename() {
-    throw new Error("QuarkTV rename is not implemented by the OpenList driver");
-  },
-
-  async copy() {
-    throw new Error("QuarkTV copy is not implemented by the OpenList driver");
-  },
-
-  async put() {
-    throw new Error("QuarkTV upload is not implemented by the OpenList driver");
-  },
 });

@@ -2,16 +2,10 @@ import { failure, jsonResponse, success } from "../common/response.js";
 
 export const createIndexHandlers = ({
   parseJson,
-  requireAdmin,
   searchIndex,
 }) => {
   let cancelIndex = false;
   let indexRunning = false;
-  const withAdmin = (handler) => async (request) => {
-    const ctx = requireAdmin?.(request);
-    if (ctx?.error) return jsonResponse(ctx.error, ctx.error.code);
-    return handler(request);
-  };
   const runIndexBuild = async (buildOptions) => {
     if (indexRunning) return false;
     indexRunning = true;
@@ -30,7 +24,6 @@ export const createIndexHandlers = ({
           },
         });
       } catch (error) {
-        // searchIndex.build already writes the final error progress.
         if ((error?.message || String(error)) !== "index canceled")
           console.warn("[siyuan-cloud] build index error", error?.message || String(error));
       } finally {
@@ -40,7 +33,7 @@ export const createIndexHandlers = ({
     });
     return true;
   };
-  const handlers = {
+  return {
     "POST /api/admin/index/build": async () => {
       if (!await runIndexBuild({ clearFirst: true, count: true, paths: ["/"] }))
         return jsonResponse(failure("index is running", 400), 400);
@@ -78,5 +71,4 @@ export const createIndexHandlers = ({
       }));
     },
   };
-  return Object.fromEntries(Object.entries(handlers).map(([key, handler]) => [key, withAdmin(handler)]));
 };

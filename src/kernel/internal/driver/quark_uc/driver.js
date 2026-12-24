@@ -546,48 +546,6 @@ export const createQuarkDriver = ({ client }) => ({
     };
   },
 
-  async mkdir(storage, relPath) {
-    const parent = await resolveFile(client, storage, dirnameOf(relPath));
-    await manageFile(client, storage, "/file", {
-      dir_init_lock: false,
-      dir_path: "",
-      file_name: basenameOf(relPath),
-      pdir_fid: parent.fid,
-    });
-  },
-
-  async move(storage, relPath, dstRelPath) {
-    const file = await resolveFile(client, storage, relPath);
-    const dst = await resolveFile(client, storage, dstRelPath);
-    await manageFile(client, storage, "/file/move", {
-      action_type: 1,
-      exclude_fids: [],
-      filelist: [file.fid],
-      to_pdir_fid: dst.fid,
-    });
-  },
-
-  async remove(storage, relPath) {
-    const file = await resolveFile(client, storage, relPath);
-    await manageFile(client, storage, "/file/delete", {
-      action_type: 1,
-      exclude_fids: [],
-      filelist: [file.fid],
-    });
-  },
-
-  async rename(storage, relPath, newName) {
-    const file = await resolveFile(client, storage, relPath);
-    await manageFile(client, storage, "/file/rename", {
-      fid: file.fid,
-      file_name: newName,
-    });
-  },
-
-  async copy() {
-    throw new Error("Quark copy is not supported by the OpenList driver");
-  },
-
   async details(storage) {
     const resp = await memberInfo(client, storage);
     const total = Number(resp?.data?.total_capacity || resp?.data?.totalCapacity || 0);
@@ -599,27 +557,4 @@ export const createQuarkDriver = ({ client }) => ({
     };
   },
 
-  async put(storage, relPath, content, mime, options = {}) {
-    const parent = await resolveFile(client, storage, dirnameOf(relPath));
-    const bytes = uploadBytes(content, options);
-    const uploadMime = mime || "application/octet-stream";
-    const pre = await upPre(client, storage, relPath, parent.fid, bytes, uploadMime);
-    if (await upHash(client, storage, md5Hex(bytes), sha1Hex(bytes), pre?.data?.task_id || "")) {
-      cache.clear(storage);
-      return;
-    }
-    const partSize = Number(pre?.metadata?.part_size || bytes.length || 1);
-    const etags = [];
-    for (let offset = 0, partNumber = 1; offset < bytes.length; offset += partSize, partNumber += 1) {
-      const chunk = bytes.slice(offset, Math.min(offset + partSize, bytes.length));
-      const etag = await upPart(client, storage, pre, uploadMime, partNumber, chunk);
-      if (etag === "finish") {
-        cache.clear(storage);
-        return;
-      }
-      etags.push(etag);
-    }
-    await upCommit(client, storage, pre, etags);
-    await upFinish(client, storage, pre);
-  },
 });

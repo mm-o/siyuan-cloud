@@ -1,5 +1,8 @@
 ﻿# 思盘迁移计划
 
+> [!NOTE]
+> 本文档为历史批次迁移记录，部分早期批次描述已落后于当前 `v0.8.8` 代码。最新架构映射、驱动列表、前端模块边界与审计待办请以 `docs/AGENTS.md` 和 `docs/kernel-architecture.md` 为准。
+
 目标：把 OpenList 的核心能力迁移成独立的思源内核插件 `siyuan-cloud`，不启动 OpenList Go 后端，不修改思源源码，并尽可能保持 OpenList API、目录结构、字段名、响应形状和控制流兼容。
 
 ## 迁移原则

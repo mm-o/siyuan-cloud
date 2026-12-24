@@ -10,7 +10,6 @@ import {
   parseJsonWithStringIds,
 } from "../http.js";
 import { login189, remember189Cookies, submit189Sms } from "./login.js";
-import { put189 } from "./upload.js";
 
 const randomNoCache = () => String(Date.now()) + String(Math.random()).slice(2, 8);
 const loginChecked = new Set();
@@ -272,52 +271,5 @@ export const create189CloudDriver = ({ client }) => ({
         content_length: Number(file.size || 0),
       },
     };
-  },
-
-  async mkdir(storage, relPath) {
-    const parent = await resolveFile(client, storage, dirnameOf(relPath));
-    await request189(client, storage, "https://cloud.189.cn/api/open/file/createFolder.action", {
-      body: formBody({
-        parentFolderId: String(parent.id || ""),
-        folderName: basenameOf(relPath),
-      }),
-      contentType: "application/x-www-form-urlencoded",
-      method: "POST",
-    });
-  },
-
-  async move(storage, relPath, dstRelPath) {
-    const file = await resolveFile(client, storage, relPath);
-    const dst = await resolveFile(client, storage, dstRelPath);
-    await batchTask(client, storage, "MOVE", String(dst.id || ""), [file]);
-  },
-
-  async copy(storage, relPath, dstRelPath) {
-    const file = await resolveFile(client, storage, relPath);
-    const dst = await resolveFile(client, storage, dstRelPath);
-    await batchTask(client, storage, "COPY", String(dst.id || ""), [file]);
-  },
-
-  async remove(storage, relPath) {
-    const file = await resolveFile(client, storage, relPath);
-    await batchTask(client, storage, "DELETE", "", [file]);
-  },
-
-  async rename(storage, relPath, newName) {
-    const file = await resolveFile(client, storage, relPath);
-    const isDir = !!file.is_dir;
-    await request189(client, storage, isDir
-      ? "https://cloud.189.cn/api/open/file/renameFolder.action"
-      : "https://cloud.189.cn/api/open/file/renameFile.action", {
-      body: formBody(isDir
-        ? { folderId: String(file.id || ""), destFolderName: newName }
-        : { fileId: String(file.id || ""), destFileName: newName }),
-      contentType: "application/x-www-form-urlencoded",
-      method: "POST",
-    });
-  },
-
-  async put(storage, relPath, content, mime, options = {}) {
-    await put189(client, storage, resolveFile, relPath, content, mime, options);
   },
 });

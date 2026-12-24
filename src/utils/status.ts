@@ -2,11 +2,11 @@ import { fetchOpenListJson } from './request'
 
 export interface KernelStatusPayload {
   ok: boolean
+  mode?: string
   version?: string
   users?: number
   entries?: number
   storages?: number
-  sharings?: number
   adapters?: string[]
   storage?: Record<string, any>
   routes?: string[]

@@ -311,57 +311,6 @@ export const createWpsDriver = ({ client }) => ({
     };
   },
 
-  async mkdir(storage, relPath) {
-    const { groupID, parentID } = await parentInfo(client, storage, relPath);
-    await doJSON(client, storage, "POST", "/api/v5/files/folder", {
-      groupid: groupID,
-      name: basenameOf(relPath),
-      parentid: parentID,
-    });
-  },
-
-  async move(storage, relPath, dstRelPath) {
-    const src = await resolveNode(client, storage, relPath);
-    const dst = await resolveNode(client, storage, dstRelPath);
-    if (src.wps?.kind !== "file" && src.wps?.kind !== "folder") throw new Error("not support");
-    if (dst.wps?.kind !== "group" && dst.wps?.kind !== "folder") throw new Error("not support");
-    await doJSON(client, storage, "POST", `/api/v3/groups/${src.wps.group_id}/files/batch/move`, {
-      fileids: [Number(src.wps.file_id || 0)],
-      target_groupid: Number(dst.wps.group_id || 0),
-      target_parentid: dst.wps?.kind === "folder" && dst.wps?.has_file ? Number(dst.wps.file_id || 0) : 0,
-    }, true);
-  },
-
-  async copy(storage, relPath, dstRelPath) {
-    const src = await resolveNode(client, storage, relPath);
-    const dst = await resolveNode(client, storage, dstRelPath);
-    if (src.wps?.kind !== "file" && src.wps?.kind !== "folder") throw new Error("not support");
-    if (dst.wps?.kind !== "group" && dst.wps?.kind !== "folder") throw new Error("not support");
-    await doJSON(client, storage, "POST", `/api/v3/groups/${src.wps.group_id}/files/batch/copy`, {
-      duplicated_name_model: 1,
-      fileids: [Number(src.wps.file_id || 0)],
-      groupid: Number(src.wps.group_id || 0),
-      target_groupid: Number(dst.wps.group_id || 0),
-      target_parentid: dst.wps?.kind === "folder" && dst.wps?.has_file ? Number(dst.wps.file_id || 0) : 0,
-    }, true);
-  },
-
-  async remove(storage, relPath) {
-    const node = await resolveNode(client, storage, relPath);
-    if (node.wps?.kind !== "file" && node.wps?.kind !== "folder") throw new Error("not support");
-    await doJSON(client, storage, "POST", `/api/v3/groups/${node.wps.group_id}/files/batch/delete`, {
-      fileids: [Number(node.wps.file_id || 0)],
-    }, true);
-  },
-
-  async rename(storage, relPath, newName) {
-    const node = await resolveNode(client, storage, relPath);
-    if (node.wps?.kind !== "file" && node.wps?.kind !== "folder") throw new Error("not support");
-    await doJSON(client, storage, "PUT", `/api/v3/groups/${node.wps.group_id}/files/${node.wps.file_id}`, {
-      fname: newName,
-    });
-  },
-
   async details(storage) {
     await ensureLogin(client, storage);
     if (isPersonal(storage)) {
@@ -385,7 +334,4 @@ export const createWpsDriver = ({ client }) => ({
     };
   },
 
-  async put() {
-    throw new Error("WPS upload is disabled in the SiYuan kernel JavaScript runtime to avoid blocking SiYuan");
-  },
 });

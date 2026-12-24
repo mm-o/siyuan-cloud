@@ -1,25 +1,13 @@
-import { normalizeResourceUrl, privateBase, putSiyuanFile, r, type OpenListResp } from './request'
+import { normalizeResourceUrl, privateBase, r, type OpenListResp } from './request'
 import {
   clearLocalMountCache,
   getLocal,
   listLocal,
-  copyLocal,
-  mkdirLocal,
-  moveLocal,
-  removeLocal,
-  renameLocal,
-  writeLocal,
 } from './local_fs'
 import {
   clearOpenListDirectCache,
-  copyOpenListDirect,
   getOpenListDirect,
   listOpenListDirect,
-  mkdirOpenListDirect,
-  moveOpenListDirect,
-  removeOpenListDirect,
-  renameOpenListDirect,
-  writeOpenListDirect,
 } from './openlist_direct'
 import { usePlugin } from '@/main'
 
@@ -251,7 +239,7 @@ async function fsListSiyuanWorkspaceDirect(path: string, mount: StoredMount, pag
         total: content.length,
         readme: '',
         header: '',
-        write: true,
+        write: false,
         write_content_bypass: false,
         provider: 'siyuan-workspace',
         direct_upload_tools: [],
@@ -310,252 +298,6 @@ export const fsOther = (body: {
   password?: string
 }): Promise<OpenListResp> => {
   return r.post('/fs/other', body)
-}
-
-export const fsMkdir = (path: string): Promise<OpenListResp> => {
-  return fsMkdirLocalFirst(path)
-}
-
-async function fsMkdirLocalFirst(path: string) {
-  return await mkdirLocal(path)
-    || await mkdirOpenListDirect(path)
-    || r.post('/fs/mkdir', { path })
-}
-
-export const fsUploadFile = async (
-  path: string,
-  file: File,
-  onProgress?: (progress: number) => void,
-): Promise<OpenListResp> => {
-  const local = await writeLocal(path, file)
-  if (local) {
-    onProgress?.(100)
-    return local
-  }
-  const direct = await writeOpenListDirect(path, file)
-  if (direct) {
-    onProgress?.(100)
-    return direct
-  }
-  const directUpload = await tryDirectUpload(path, file, onProgress)
-  if (directUpload)
-    return directUpload
-  const content = bytesToBase64(new Uint8Array(await file.arrayBuffer()))
-  onProgress?.(40)
-  const payload = await r.put('/fs/put', {
-    body_encoding: 'base64',
-    content,
-    mime: file.type || 'application/octet-stream',
-    path,
-    size: file.size,
-  }, {
-    headers: { Overwrite: 'false' },
-  })
-  if (payload.code === 200)
-    onProgress?.(100)
-  return payload
-}
-
-export const fsPutText = async (path: string, content: string): Promise<OpenListResp> => {
-  const mount = await storedMountForPath(path)
-  if (isSiyuanWorkspaceMount(mount))
-    return putSiyuanWorkspaceText(path, mount, content)
-  const local = await writeLocal(path, content)
-  if (local)
-    return local
-  const direct = await writeOpenListDirect(path, content, true)
-  if (direct)
-    return direct
-  return r.put('/fs/put', {
-    path,
-    content,
-    mime: 'text/plain;charset=utf-8',
-    size: new TextEncoder().encode(content).byteLength,
-  }, {
-    headers: { Overwrite: 'true' },
-  })
-}
-
-async function putSiyuanWorkspaceText(path: string, mount: StoredMount, content: string): Promise<OpenListResp> {
-  try {
-    const name = path.split('/').filter(Boolean).pop() || 'file.txt'
-    const { response, payload } = await putSiyuanFile(
-      siyuanWorkspaceReadDirPath(path, mount),
-      new Blob([content], { type: 'text/plain;charset=utf-8' }),
-      name,
-    )
-    if (response.ok && payload?.code === 0)
-      return { code: 200, message: 'success', data: { path } }
-    return { code: payload?.code || response.status || -1, message: payload?.msg || payload?.message || `HTTP ${response.status}`, data: null }
-  } catch (error) {
-    return { code: -1, message: error instanceof Error ? error.message : String(error), data: null }
-  }
-}
-
-async function tryDirectUpload(path: string, file: File, onProgress?: (progress: number) => void): Promise<OpenListResp | null> {
-  const info = await r.post<{
-    upload_url?: string
-    uploadUrl?: string
-    method?: string
-    headers?: Record<string, string>
-  }>('/fs/get_direct_upload_info', {
-    file_name: file.name,
-    file_size: file.size,
-    path,
-    tool: 'HttpDirect',
-  }, {
-    headers: { Overwrite: 'false' },
-  })
-  const upload = info.code === 200 ? info.data : null
-  const url = upload?.upload_url || upload?.uploadUrl
-  if (!url)
-    return null
-  return await new Promise((resolve) => {
-    const xhr = new XMLHttpRequest()
-    xhr.open(upload.method || 'PUT', url)
-    Object.entries(upload.headers || {}).forEach(([key, value]) => xhr.setRequestHeader(key, String(value)))
-    if (file.type && !Object.keys(upload.headers || {}).some(key => key.toLowerCase() === 'content-type'))
-      xhr.setRequestHeader('Content-Type', file.type)
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && event.total)
-        onProgress?.(Math.min(95, Math.round((event.loaded / event.total) * 95)))
-    }
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        onProgress?.(100)
-        resolve({ code: 200, message: 'success', data: null })
-      } else {
-        resolve(null)
-      }
-    }
-    xhr.onerror = () => resolve(null)
-    xhr.onabort = () => resolve({ code: -1, message: 'upload canceled', data: null })
-    xhr.send(file)
-  })
-}
-
-function bytesToBase64(bytes: Uint8Array) {
-  let binary = ''
-  for (let index = 0; index < bytes.length; index += 0x8000)
-    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000))
-  return btoa(binary)
-}
-
-export const fsRename = (
-  path: string,
-  name: string,
-  overwrite: boolean,
-): Promise<OpenListResp> => {
-  return fsRenameLocalFirst(path, name, overwrite)
-}
-
-async function fsRenameLocalFirst(path: string, name: string, overwrite: boolean) {
-  return await renameLocal(path, name)
-    || await renameOpenListDirect(path, name)
-    || r.post('/fs/rename', { path, name, overwrite })
-}
-
-export const fsMove = (
-  src_dir: string,
-  dst_dir: string,
-  names: string[],
-  overwrite: boolean,
-  skip_existing: boolean,
-): Promise<OpenListResp> => {
-  return fsMoveLocalFirst(src_dir, dst_dir, names, overwrite, skip_existing)
-}
-
-async function fsMoveLocalFirst(src_dir: string, dst_dir: string, names: string[], overwrite: boolean, skip_existing: boolean) {
-  return await moveLocal(src_dir, dst_dir, names)
-    || await moveOpenListDirect(src_dir, dst_dir, names)
-    || r.post('/fs/move', {
-    src_dir,
-    dst_dir,
-    names,
-    overwrite,
-    skip_existing,
-  })
-}
-
-export const fsCopy = (
-  src_dir: string,
-  dst_dir: string,
-  names: string[],
-  overwrite: boolean,
-  skip_existing: boolean,
-  merge: boolean,
-): Promise<OpenListResp> => {
-  return fsCopyLocalFirst(src_dir, dst_dir, names, overwrite, skip_existing, merge)
-}
-
-async function fsCopyLocalFirst(src_dir: string, dst_dir: string, names: string[], overwrite: boolean, skip_existing: boolean, merge: boolean) {
-  return await copyLocal(src_dir, dst_dir, names)
-    || await copyOpenListDirect(src_dir, dst_dir, names)
-    || r.post('/fs/copy', {
-    src_dir,
-    dst_dir,
-    names,
-    overwrite,
-    skip_existing,
-    merge,
-  })
-}
-
-export const fsRemove = (dir: string, names: string[]): Promise<OpenListResp> => {
-  return fsRemoveLocalFirst(dir, names)
-}
-
-async function fsRemoveLocalFirst(dir: string, names: string[]) {
-  return await removeLocal(dir, names)
-    || await removeOpenListDirect(dir, names)
-    || r.post('/fs/remove', { dir, names })
-}
-
-export const fsNewFile = (
-  path: string,
-  password: string,
-  overwrite: boolean,
-): Promise<OpenListResp> => {
-  return fsNewFileLocalFirst(path, password, overwrite)
-}
-
-async function fsNewFileLocalFirst(path: string, password: string, overwrite: boolean) {
-  return await writeLocal(path, '')
-    || await writeOpenListDirect(path, '')
-    || r.put('/fs/put', undefined, {
-    headers: {
-      'File-Path': encodeURIComponent(path),
-      Password: password,
-      Overwrite: overwrite.toString(),
-    },
-  })
-}
-
-export const shareCreate = (body: {
-  id?: string
-  files: string[]
-  pwd?: string
-  remark?: string
-  readme?: string
-  header?: string
-  expires?: string | null
-  max_accessed?: number
-  disabled?: boolean
-}): Promise<OpenListResp> => {
-  return r.post('/share/create', body)
-}
-
-export const fsTorrentGenerate = (body: {
-  path: string
-  with_cas?: boolean
-}): Promise<OpenListResp> => {
-  return r.post('/fs/torrent/generate', body)
-}
-
-export const fsTorrentParse = (body: {
-  torrent_data: string
-}): Promise<OpenListResp> => {
-  return r.post('/fs/torrent/parse', body)
 }
 
 export function openListAbsoluteUrl(url: string, options: { escapeHash?: boolean, escapeQuestion?: boolean } = {}) {

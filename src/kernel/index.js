@@ -6,14 +6,11 @@ import {
   pageResp,
   rawResponse,
   redirectResponse,
-  success,
-  successWithMessage,
   textResponse,
 } from "./server/common/response.js";
 import {
   basename,
   dirname,
-  isSafeRelativeName,
   normalizePath,
 } from "./internal/model/path.js";
 import { linkFromDriverData } from "./internal/model/args.js";
@@ -21,30 +18,12 @@ import {
   SETTING_FLAG,
   SETTING_GROUP,
 } from "./internal/model/setting.js";
-import {
-  parseAuthToken,
-  tokenFingerprint,
-} from "./internal/auth/token.js";
-import {
-  accountFromSiyuanConf,
-  defaultGuestUser,
-  normalizeUser,
-  syncDefaultUserWithSiyuan,
-  USER_ROLE,
-} from "./internal/model/user.js";
-import {
-  driverInfoMap,
-  driverNames,
-} from "./internal/driver/info.js";
+import { driverInfoMap } from "./internal/driver/info.js";
 import { createDriverRuntime } from "./internal/driver/registry.js";
-import {
-  defaultSettings,
-  settingMeta,
-} from "./internal/bootstrap/data/settings.js";
+import { settingMeta } from "./internal/bootstrap/data/settings.js";
 import { defaultState } from "./internal/bootstrap/data/state.js";
 import { createVirtualFs } from "./internal/fs/virtual.js";
 import { createWorkspaceAdapter } from "./internal/fs/workspace.js";
-import { createTaskStore } from "./internal/task/manager.js";
 import {
   createSearchIndex,
   ensureSearchState,
@@ -54,16 +33,9 @@ import {
   loadState as loadStoredState,
   saveState as saveStoredState,
 } from "./internal/state.js";
-import { createTaskHandlers } from "./server/handles/task.js";
 import { createFsHandlers } from "./server/handles/fs.js";
 import { createAdminHandlers } from "./server/handles/admin.js";
-import { createAuthHandlers } from "./server/handles/auth.js";
-import { createCompatHandlers } from "./server/handles/compat.js";
 import { createIndexHandlers } from "./server/handles/index.js";
-import { createMetaHandlers } from "./server/handles/meta.js";
-import { createMessageHandlers } from "./server/handles/message.js";
-import { createScanHandlers } from "./server/handles/scan.js";
-import { createSecurityHandlers } from "./server/handles/security.js";
 import {
   createArchiveDownloadResponse,
   createArchiveHandlers,
@@ -73,11 +45,6 @@ import {
   createStatusHandlers,
   createStatusPayload,
 } from "./server/handles/status.js";
-import {
-  createShareHandlers,
-  createShareReader,
-  shareClientIP,
-} from "./server/handles/share.js";
 import {
   proxy,
   proxyReadOptions,
@@ -91,23 +58,25 @@ import { createWebDavServer } from "./server/webdav.js";
   const now = () => new Date().toISOString();
 
   let state = defaultState(now);
-  const {
-    cloneEntryTree,
-    createFile,
-    ensureDir,
-    moveEntryTree,
-    removeEmptyDirs,
-    removeEntry,
-    renameEntryInDir,
-  } = createVirtualFs({
+  const { ensureDir } = createVirtualFs({
     getState: () => state,
     now,
   });
 
   const warn = (...args) => siyuan.logger.warn("[siyuan-cloud]", ...args);
-  const requestAuthContext = { cookie: "" };
+  const activeCookies = [];
+  let lastSessionCookie = "";
+  const currentCookie = () => activeCookies[activeCookies.length - 1] || lastSessionCookie;
   const originalFetch = siyuan.client.fetch.bind(siyuan.client);
-  const client = { fetch: (path, init = {}) => originalFetch(path, { ...init, headers: requestAuthContext.cookie ? { ...(init.headers || {}), Cookie: requestAuthContext.cookie } : init.headers }) };
+  const client = {
+    fetch: (path, init = {}) => {
+      const cookie = currentCookie();
+      return originalFetch(path, {
+        ...init,
+        headers: cookie ? { ...(init.headers || {}), Cookie: cookie } : init.headers,
+      });
+    },
+  };
 
   const pick = (value, lowerName, upperName) => {
     if (!value) return undefined;
@@ -140,6 +109,16 @@ import { createWebDavServer } from "./server/webdav.js";
     hash_info: {},
   });
 
+  const relatedEntries = (path, entry) => {
+    if (!entry || entry.is_dir) return [];
+    const parent = state.entries[dirname(path)];
+    if (!parent || !parent.children) return [];
+    const stem = entry.name.replace(/\.[^.]+$/, "");
+    return parent.children
+      .map((childPath) => state.entries[childPath])
+      .filter((item) => item && !item.is_dir && item.name !== entry.name && item.name.startsWith(stem));
+  };
+
   const toFsGetResp = (entry, path) => ({
     ...toObjResp(entry),
     raw_url: entry.is_dir ? "" : "/plugin/private/siyuan-cloud/d" + normalizePath(path),
@@ -158,12 +137,10 @@ import { createWebDavServer } from "./server/webdav.js";
 
   const {
     isWorkspacePath,
-    siyuanApiJson,
     workspaceGet,
     workspaceList,
     workspacePublicUrl,
     workspaceReadText,
-    workspaceRelPath,
   } = createWorkspaceAdapter({
     client,
     extensionType,
@@ -172,15 +149,6 @@ import { createWebDavServer } from "./server/webdav.js";
     page,
     toObjResp,
   });
-  const relatedEntries = (path, entry) => {
-    if (!entry || entry.is_dir) return [];
-    const parent = state.entries[dirname(path)];
-    if (!parent || !parent.children) return [];
-    const stem = entry.name.replace(/\.[^.]+$/, "");
-    return parent.children
-      .map((childPath) => state.entries[childPath])
-      .filter((item) => item && !item.is_dir && item.name !== entry.name && item.name.startsWith(stem));
-  };
 
   const parseJson = async (request) => {
     const requestMeta = pick(request, "request", "Request");
@@ -272,53 +240,6 @@ import { createWebDavServer } from "./server/webdav.js";
     return "";
   };
 
-  const adminUser = () => state.users.find((item) => Number(item.role) === USER_ROLE.ADMIN) || state.users[0];
-  const guestUser = () => state.users.find((item) => Number(item.role) === USER_ROLE.GUEST) || defaultGuestUser();
-  const currentUser = (request, options = {}) => {
-    const token = (
-      requestHeader(request, "X-Siyuan-Cloud-Authorization")
-      || requestHeader(request, "Authorization")
-      || queryValue(request, "siyuan_cloud_token")
-    ).replace(/^Bearer\s+/i, "");
-    const context = (user, auth = "token") => {
-      const normalized = normalizeUser(user || defaultGuestUser(), Math.max(0, Number(user?.id || 2) - 1));
-      return { auth, error: null, user: normalized };
-    };
-    if (token && token === String(state.settings?.token || "")) return context(adminUser(), "admin_token");
-    if (token.startsWith("siyuan-cloud-port:")) {
-      const id = Number(token.slice("siyuan-cloud-port:".length));
-      const user = state.users.find((item) => Number(item.id) === id);
-      if (user?.disabled && !options.allowDisabledGuest) return { auth: "legacy_token", error: "Current user is disabled, replace please", user: normalizeUser(user) };
-      return context(user || defaultGuestUser(), "legacy_token");
-    }
-    if (!token) {
-      const guest = guestUser();
-      if (guest.disabled && !options.allowDisabledGuest) return { auth: "guest", error: "Guest user is disabled, login please", user: normalizeUser(guest, 1) };
-      return context(guest, "guest");
-    }
-    try {
-      const claims = parseAuthToken(token, state.settings?.token || "siyuan-cloud-token");
-      const user = state.users.find((item) => item.username === claims.username);
-      if (!user) return { auth: "jwt", error: "user not found", user: normalizeUser(defaultGuestUser(), 1) };
-      if ((user.logout_tokens || []).includes(tokenFingerprint(token))) return { auth: "jwt", error: "Token has been logged out, login please", user: normalizeUser(user) };
-      if (Number(claims.pwd_ts || 0) !== Number(user.pwd_ts || 0)) return { auth: "jwt", error: "Password has been changed, login please", user: normalizeUser(user) };
-      if (user.disabled) return { auth: "jwt", error: "Current user is disabled, replace please", user: normalizeUser(user) };
-      return context(user, "jwt");
-    } catch (error) {
-      return { auth: "jwt", error: error?.message || "couldn't handle this token", user: normalizeUser(defaultGuestUser(), 1) };
-    }
-  };
-  const requestUser = (request, options) => currentUser(request, options).user;
-  const requireCurrentUser = (request, options = {}) => {
-    const ctx = currentUser(request, options);
-    return ctx.error ? { error: failure(ctx.error, 401), user: ctx.user, auth: ctx.auth } : ctx;
-  };
-  const requireAdmin = (request) => {
-    const ctx = requireCurrentUser(request);
-    if (ctx.error) return ctx;
-    return Number(ctx.user.role) !== USER_ROLE.ADMIN ? { ...ctx, error: failure("You are not an admin", 403) } : ctx;
-  };
-
   const rawForwardHeaders = (headers = {}) => {
     const result = {};
     for (const [key, value] of Object.entries(headers || {})) {
@@ -365,7 +286,6 @@ import { createWebDavServer } from "./server/webdav.js";
     await saveStoredState(siyuan.storage, state, domains);
   };
   const saveConfigState = async () => saveState("config");
-  const saveRuntimeState = async () => saveState("runtime");
   const saveSearchState = async () => saveState("search");
 
   const saveStorageAddition = async (storage, addition) => {
@@ -386,6 +306,7 @@ import { createWebDavServer } from "./server/webdav.js";
     workspacePublicUrl,
     workspaceReadText,
   });
+
   const searchFs = {
     async get(path) {
       const normalized = normalizePath(path);
@@ -434,6 +355,7 @@ import { createWebDavServer } from "./server/webdav.js";
       return children;
     },
   };
+
   const searchIndex = createSearchIndex({
     getObj: searchFs.get,
     getState: () => state,
@@ -452,17 +374,8 @@ import { createWebDavServer } from "./server/webdav.js";
   const loadState = async () => {
     const loaded = await loadStoredState({ now, storage: siyuan.storage });
     state = loaded.state;
-    let userChanged = false;
-    try {
-      const conf = await siyuanApiJson("/api/system/getConf", {});
-      userChanged = syncDefaultUserWithSiyuan(state, accountFromSiyuanConf(conf?.data?.conf || conf?.data || conf));
-    } catch (error) {
-      warn("failed to sync SiYuan account user", error?.message || String(error));
-    }
     if (loaded.shouldSave) {
       await saveState();
-    } else if (userChanged) {
-      await saveConfigState();
     }
     ensureDir("/");
     ensureSearchState(state);
@@ -507,24 +420,6 @@ import { createWebDavServer } from "./server/webdav.js";
       .filter((item) => !groups || groups.includes(item.group));
   };
 
-  const publicSettings = () => {
-    const result = {};
-    for (const [key, value] of Object.entries(state.settings)) {
-      const item = settingItem(key, value, 0);
-      if (item.flag !== SETTING_FLAG.PRIVATE) result[key] = item.value;
-    }
-    result.version = OPENLIST_VERSION;
-    return result;
-  };
-
-  const saveToolSettings = async (req, keyMap, responseValue) => {
-    for (const [settingKey, reqKey] of Object.entries(keyMap)) {
-      state.settings[settingKey] = String(req[reqKey] ?? "");
-    }
-    await saveConfigState();
-    return jsonResponse(success(responseValue === undefined ? "ok" : responseValue));
-  };
-
   const pageSlice = (items, request) => {
     const pageIndex = Math.max(1, Number(queryValue(request, "page") || 1));
     const perPage = Math.max(1, Number(queryValue(request, "per_page") || queryValue(request, "perPage") || items.length || 1));
@@ -541,32 +436,14 @@ import { createWebDavServer } from "./server/webdav.js";
     },
   });
 
-  const { shareGet, shareList } = createShareReader({
-    driverRuntime,
-    getState: () => state,
-    isWorkspacePath,
-    page,
-    saveState: saveConfigState,
-    toFsGetResp,
-    toObjResp,
-    workspaceGet,
-    workspaceList,
-  });
-
-  const taskStore = createTaskStore({
-    getState: () => state,
-    now,
-    saveState: saveRuntimeState,
-  });
-
-  const shareDownloadShouldProxy = (mount, filePath) => {
+  const downloadShouldProxy = (mount, filePath) => {
     const config = driverInfoMap()[mount?.storage?.driver]?.config || {};
     if (/^webdav$/i.test(String(mount?.storage?.driver || ""))) return true;
     return shouldProxy(mount?.storage, config, basename(filePath));
   };
 
   const readFileResponse = async (filePath, request, readOptions = {}) => {
-    const asDownload = readOptions.shareDownload || readOptions.directDownload;
+    const asDownload = !!readOptions.directDownload;
     if (isWorkspacePath(filePath)) {
       const file = await workspaceReadText(filePath);
       if (!file.ok) return textResponse(file.text || "not found", file.status || 404);
@@ -576,7 +453,7 @@ import { createWebDavServer } from "./server/webdav.js";
     if (mount && mount.driver.read) {
       try {
         const options = proxyReadOptions(request, filePath);
-        if (asDownload && mount.driver.link && !shareDownloadShouldProxy(mount, filePath)) {
+        if (asDownload && mount.driver.link && !downloadShouldProxy(mount, filePath)) {
           const data = await mount.driver.link(mount.storage, mount.relPath, options);
           return redirectResponse(linkFromDriverData(data).url);
         }
@@ -584,7 +461,7 @@ import { createWebDavServer } from "./server/webdav.js";
         if (data.redirect) return redirectResponse(data.redirect);
         if (data.link) {
           const link = linkFromDriverData(data);
-          if ((readOptions.shareDownload || readOptions.directDownload) && !shareDownloadShouldProxy(mount, filePath)) return redirectResponse(link.url);
+          if (asDownload && !downloadShouldProxy(mount, filePath)) return redirectResponse(link.url);
           return withDownloadDisposition(proxy(null, link, { request_header: options.requestHeaders }, !!mount.storage.proxy_range), filePath, asDownload);
         }
         if (String(data.bodyEncoding || "").startsWith("base64")) {
@@ -615,30 +492,21 @@ import { createWebDavServer } from "./server/webdav.js";
   };
 
   const handleWebDav = createWebDavServer({
-    cloneEntryTree,
-    createFile,
-    currentUser: requestUser,
-    ensureDir,
+    driverRuntime,
     getState: () => state,
     isWorkspacePath,
-    moveEntryTree,
+    now,
     readFileResponse,
-    removeEntry,
     requestPath,
-    saveState: saveRuntimeState,
     toObjResp,
     workspaceGet,
     workspaceList,
   });
   const handleS3 = createS3Server({
-    cloneEntryTree,
-    createFile,
-    currentUser: requestUser,
-    ensureDir,
+    driverRuntime,
     getState: () => state,
-    removeEntry,
+    readFileResponse,
     requestPath,
-    saveState: saveRuntimeState,
   });
   const archiveDownloadResponse = createArchiveDownloadResponse({
     client,
@@ -653,60 +521,9 @@ import { createWebDavServer } from "./server/webdav.js";
       getState: () => state,
       handlersRef: () => handlers,
     }),
-    ...createTaskHandlers({
-      currentUser: requestUser,
-      parseJson,
-      queryValue,
-      saveState: saveRuntimeState,
-      taskStore,
-    }),
-    ...createAuthHandlers({
-      currentUser,
-      getState: () => state,
-      parseJson,
-      saveState: saveConfigState,
-    }),
-    ...createCompatHandlers({
-      getState: () => state,
-      parseJson,
-      saveState: saveConfigState,
-    }),
-    ...createMetaHandlers({
-      getState: () => state,
-      pageSlice,
-      parseJson,
-      queryValue,
-      requireAdmin,
-      saveState: saveConfigState,
-    }),
-    ...createMessageHandlers({
-      getState: () => state,
-      now,
-      parseJson,
-      requireAdmin,
-      saveState: saveRuntimeState,
-    }),
     ...createIndexHandlers({
-      currentUser: requestUser,
       parseJson,
-      requireAdmin,
       searchIndex,
-      taskStore,
-    }),
-    ...createScanHandlers({
-      getState: () => state,
-      now,
-      requireAdmin,
-      saveState: saveRuntimeState,
-    }),
-    ...createSecurityHandlers({
-      currentUser,
-      getState: () => state,
-      now,
-      parseJson,
-      queryValue,
-      requireAdmin,
-      saveState: saveConfigState,
     }),
     ...createPublicHandlers({
       getState: () => state,
@@ -716,74 +533,35 @@ import { createWebDavServer } from "./server/webdav.js";
     ...createAdminHandlers({
       driverRuntime,
       getState: () => state,
-      isWorkspacePath,
       listSettings,
       now,
       pageSlice,
       parseJson,
       queryValue,
       reloadConfigState,
-      requireAdmin,
       saveState: saveConfigState,
-      saveToolSettings,
       settingItem,
       storageResp,
-      workspaceGet,
     }),
     ...createFsHandlers({
-      client,
-      cloneEntryTree,
-      createFile,
-      currentUser: requestUser,
       driverRuntime,
-      ensureDir,
       getState: () => state,
       isWorkspacePath,
-      moveEntryTree,
       now,
       page,
       parseJson,
-      removeEmptyDirs,
-      removeEntry,
-      renameEntryInDir,
-      saveConfigState,
-      saveState: saveRuntimeState,
       searchIndex,
-      shareGet,
-      shareClientIP,
-      shareList,
-      siyuanApiJson,
-      taskStore,
       toFsGetResp,
       toObjResp,
       workspaceGet,
       workspaceList,
-      workspaceReadText,
-      workspaceRelPath,
     }),
     ...createArchiveHandlers({
       client,
-      createFile,
-      currentUser: requestUser,
       driverRuntime,
-      ensureDir,
       getState: () => state,
       page,
       parseJson,
-      saveState: saveRuntimeState,
-      taskStore,
-    }),
-    ...createShareHandlers({
-      currentUser: requestUser,
-      driverRuntime,
-      getState: () => state,
-      isWorkspacePath,
-      now,
-      page,
-      parseJson,
-      queryValue,
-      saveState: saveConfigState,
-      workspaceGet,
     }),
   };
 
@@ -798,7 +576,6 @@ import { createWebDavServer } from "./server/webdav.js";
     queryValue,
     readFileResponse,
     requestPath,
-    saveState: saveConfigState,
     warn,
     workspaceReadText,
   });
@@ -809,7 +586,7 @@ import { createWebDavServer } from "./server/webdav.js";
       client,
       getState: () => state,
       handlersRef: () => handlers,
-    }), "Return Siyuan Cloud compatibility runtime status.");
+    }), "Return Siyuan Cloud read-only runtime status.");
   };
 
   siyuan.plugin.lifecycle.onunload = async () => {
@@ -818,12 +595,21 @@ import { createWebDavServer } from "./server/webdav.js";
   };
 
   siyuan.server.private.http.handler = async (request) => {
-    const previousCookie = requestAuthContext.cookie;
-    requestAuthContext.cookie = Object.entries(pick(pick(request, "request", "Request"), "cookies", "Cookies") || {}).flatMap(([key, values]) => (Array.isArray(values) ? values : [values]).map((value) => `${key}=${value}`)).join("; ") || requestHeader(request, "Cookie");
+    const cookie = Object.entries(pick(pick(request, "request", "Request"), "cookies", "Cookies") || {})
+      .flatMap(([key, values]) => (Array.isArray(values) ? values : [values]).map((value) => `${key}=${value}`))
+      .join("; ") || requestHeader(request, "Cookie");
+    const token = cookie ? { cookie } : null;
+    if (token) {
+      activeCookies.push(token.cookie);
+      lastSessionCookie = token.cookie;
+    }
     try {
       return await route(request);
     } finally {
-      requestAuthContext.cookie = previousCookie;
+      if (token) {
+        const index = activeCookies.lastIndexOf(token.cookie);
+        if (index >= 0) activeCookies.splice(index, 1);
+      }
     }
   };
 })();

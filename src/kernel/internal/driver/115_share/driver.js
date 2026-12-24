@@ -384,28 +384,4 @@ export const create115ShareDriver = ({ client }) => ({
       },
     };
   },
-
-  async mkdir() {
-    throw new Error("115 Share mkdir is not supported by the OpenList driver");
-  },
-
-  async move() {
-    throw new Error("115 Share move is not supported by the OpenList driver");
-  },
-
-  async copy() {
-    throw new Error("115 Share copy is not supported by the OpenList driver");
-  },
-
-  async remove() {
-    throw new Error("115 Share remove is not supported by the OpenList driver");
-  },
-
-  async rename() {
-    throw new Error("115 Share rename is not supported by the OpenList driver");
-  },
-
-  async put() {
-    throw new Error("115 Share upload is not supported by the OpenList driver");
-  },
 });

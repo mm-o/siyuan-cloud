@@ -1,13 +1,5 @@
 <template>
   <div class="ol-file-tab fn__flex">
-    <input
-      ref="uploadInputRef"
-      class="fn__none"
-      multiple
-      type="file"
-      @change="onUploadChange"
-    >
-
     <div class="fn__flex-1 fn__flex-column ol-file-tab__main">
       <div class="block__icons">
         <div class="fn__flex-1 fn__flex ol-file-tab__crumbs">
@@ -227,50 +219,6 @@
       </div>
 
     </div>
-    <div
-      class="ol-file-transfer"
-      :class="{ 'ol-file-transfer--active': transferItems.length, 'ol-file-transfer--dragging': transferDragging }"
-      @dragenter.prevent="transferDragging = true"
-      @dragover.prevent="transferDragging = true"
-      @dragleave="onTransferDragLeave"
-      @drop.prevent="onTransferDrop"
-    >
-      <div class="ol-file-transfer__head">
-        <svg><use :xlink:href="transferIcon" /></svg>
-        <b>{{ transferTitle }}</b>
-        <button
-          v-if="finishedTransferCount"
-          class="block__icon fn__flex-center ariaLabel"
-          type="button"
-          :aria-label="tf('clear', 'Clear')"
-          @click.stop="clearFinishedTransfers"
-        >
-          <svg><use xlink:href="#iconTrashcan" /></svg>
-        </button>
-      </div>
-      <div class="ol-file-transfer__hint">
-        {{ tf('dropFilesHere', 'Drop files here') }}
-      </div>
-      <div
-        v-if="transferItems.length"
-        class="ol-file-transfer__list"
-      >
-        <div
-          v-for="item in visibleTransferItems"
-          :key="item.id"
-          class="ol-file-transfer__item"
-          :class="`ol-file-transfer__item--${item.status}`"
-        >
-          <div class="b3-list-item b3-list-item--hide-action">
-            <span class="b3-list-item__text">{{ item.name }}</span>
-            <span class="b3-list-item__meta">{{ item.message }}</span>
-          </div>
-          <div class="ol-file-transfer__bar">
-            <i :style="{ width: item.progress === null ? undefined : `${item.progress}%` }" />
-          </div>
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -286,37 +234,23 @@ import {
   onMounted,
   ref,
 } from 'vue'
-import { ensureDriveTransfer } from '@/config/drive_policy'
 import { usePlugin } from '@/main'
 import {
-  fsCopy,
   indexBuild,
   indexProgress,
   fsList,
-  fsMkdir,
-  fsMove,
-  fsNewFile,
-  fsRename,
   fsSearch,
-  fsUploadFile,
   resolveOpenListFile,
 } from '@/utils/api'
-import { handleResp, handleRespWithNotifySuccess } from '@/utils/handle_resp'
+import { handleResp } from '@/utils/handle_resp'
 import {
   copyOpenListItemLink,
-  deleteOpenListSelection,
-  downloadActionLabel,
-  downloadOpenListItem,
   itemOpenListPath,
-  joinOpenListPath as joinPath,
   normalizeOpenListPath as normalizePath,
   openListDragHtml,
   openListDocumentLink,
   openOpenListFileItemMenu,
   parentOpenListPath as parentPath,
-  selectedOpenListGroups,
-  sendOpenListItemToMotrixNext,
-  shareOpenListSelection,
 } from '@/utils/file_actions'
 import {
   openListFileIconHref,
@@ -335,8 +269,6 @@ import {
   openListReaderHref,
   itemOpenUrl as openListItemOpenUrl,
   openOpenListMediaPreview,
-  promptText,
-  selectSavePath,
   showErrorMessage,
 } from '@/utils/file_ui'
 
@@ -352,15 +284,6 @@ interface FsItem {
   url?: string
 }
 
-interface TransferItem {
-  id: number
-  name: string
-  progress: number | null
-  status: 'running' | 'done' | 'error'
-  type: 'upload' | 'download'
-  message: string
-}
-
 const plugin = usePlugin()
 const currentPath = ref('/')
 const searchInput = ref('')
@@ -370,14 +293,11 @@ const items = ref<FsItem[]>([])
 const loading = ref(true)
 const contentRef = ref<HTMLElement>()
 const searchInputRef = ref<HTMLInputElement>()
-const uploadInputRef = ref<HTMLInputElement>()
 const selectedPaths = ref<string[]>([])
 const selectionMode = ref(false)
 const shortcutSelecting = ref(false)
 const focusPath = ref('')
 const currentProvider = ref('')
-const transferDragging = ref(false)
-const transferItems = ref<TransferItem[]>([])
 const VIEW_MODE_KEY = 'siyuan-cloud-file-view-mode'
 const IMAGE_RATIO_KEY = 'siyuan-cloud-file-image-ratios'
 const IMAGE_COLUMN_WIDTH = 180
@@ -385,7 +305,6 @@ const viewMode = ref(localStorage.getItem(VIEW_MODE_KEY) === 'image' ? 'image' :
 const imageRatios = ref<Record<string, string>>(storedJson(IMAGE_RATIO_KEY, {}))
 const gridColumnCount = ref(1)
 let refreshSeq = 0
-let transferSeq = 0
 let gridResizeObserver: ResizeObserver | undefined
 const sortedItems = computed(() =>
   [...items.value].sort((a, b) => Number(b.is_dir) - Number(a.is_dir) || a.name.localeCompare(b.name)),
@@ -411,47 +330,25 @@ const crumbs = computed(() => {
 const selectedItems = computed(() =>
   sortedItems.value.filter(item => selectedPaths.value.includes(itemPath(item))),
 )
-const primarySelectedItem = computed(() => selectedItems.value[0] || null)
-const downloadableSelection = computed(() => selectedItems.value.filter(item => !item.is_dir))
 const allItemsSelected = computed(() => Boolean(sortedItems.value.length) && sortedItems.value.every(isSelected))
 const selectedSummary = computed(() =>
   selectedItems.value.length
     ? tf('selectedCount', '{count} selected').replace('{count}', String(selectedItems.value.length))
     : tf('name', 'Name'),
 )
-const visibleTransferItems = computed(() => transferItems.value.slice(-5).reverse())
-const runningTransferCount = computed(() => transferItems.value.filter(item => item.status === 'running').length)
-const finishedTransferCount = computed(() => transferItems.value.filter(item => item.status !== 'running').length)
-const transferIcon = computed(() =>
-  visibleTransferItems.value.some(item => item.type === 'download') ? '#iconDownload' : '#iconUpload',
-)
-const transferTitle = computed(() =>
-  runningTransferCount.value
-    ? tf('transferRunning', '{count} running').replace('{count}', String(runningTransferCount.value))
-    : tf('transferPanel', 'Transfers'),
-)
 const primaryToolbarActions = computed(() => [
-  { key: 'refresh', icon: 'iconRefresh', label: tf('refresh', 'Refresh'), run: refresh },
+  { key: 'refresh', icon: 'iconRefresh', label: tf('refresh', 'Refresh'), disabled: false, run: refresh },
   searchActive.value
-    ? { key: 'clearSearch', icon: 'iconClose', label: tf('clearSearch', 'Clear Search'), run: clearSearch }
-    : { key: 'search', icon: 'iconSearch', label: tf('search', 'Search'), run: openSearchInput },
-  { key: 'view', icon: viewMode.value === 'image' ? 'iconList' : 'iconOpenListGrid', label: viewMode.value === 'image' ? tf('listView', 'List View') : tf('imageView', 'Image View'), run: toggleViewMode },
-  { key: 'upload', icon: 'iconUpload', label: tf('upload', 'Upload'), run: openUpload },
-  { key: 'selection', icon: selectionMode.value ? 'iconCheck' : 'iconUncheck', label: tf('toggleCheckbox', 'Toggle selection'), run: toggleSelectionMode },
-  { key: 'download', icon: 'iconDownload', label: downloadActionLabel(tf), disabled: !downloadableSelection.value.length, run: downloadSelection },
+    ? { key: 'clearSearch', icon: 'iconClose', label: tf('clearSearch', 'Clear Search'), disabled: false, run: clearSearch }
+    : { key: 'search', icon: 'iconSearch', label: tf('search', 'Search'), disabled: false, run: openSearchInput },
+  { key: 'view', icon: viewMode.value === 'image' ? 'iconList' : 'iconOpenListGrid', label: viewMode.value === 'image' ? tf('listView', 'List View') : tf('imageView', 'Image View'), disabled: false, run: toggleViewMode },
+  { key: 'selection', icon: selectionMode.value ? 'iconCheck' : 'iconUncheck', label: tf('toggleCheckbox', 'Toggle selection'), disabled: false, run: toggleSelectionMode },
 ])
 const moreToolbarActions = computed(() => [
-  { key: 'buildIndex', icon: 'iconSearch', label: tf('buildIndex', 'Build Index'), run: buildIndex },
-  { key: 'createFolder', icon: 'iconFolder', label: t('createFolder'), run: createFolder },
-  { key: 'createFile', icon: 'iconFile', label: t('createFile'), run: createFile },
-  { key: 'rename', icon: 'iconEdit', label: tf('rename', 'Rename'), disabled: selectedItems.value.length !== 1, run: renameSelection },
-  { key: 'copy', icon: 'iconCopy', label: tf('copy', 'Copy'), disabled: !selectedItems.value.length, run: copySelection },
-  { key: 'move', icon: 'iconMove', label: tf('move', 'Move'), disabled: !selectedItems.value.length, run: moveSelection },
-  { key: 'share', icon: 'iconLink', label: tf('share', 'Share'), disabled: !selectedItems.value.length, run: shareSelection },
-  { key: 'delete', icon: 'iconTrashcan', label: t('deleteFile'), disabled: !selectedItems.value.length, run: deleteSelection },
-  { key: 'settings', icon: 'iconSettings', label: t('openSettings'), run: openSettings },
+  { key: 'buildIndex', icon: 'iconSearch', label: tf('buildIndex', 'Build Index'), disabled: false, run: buildIndex },
+  { key: 'settings', icon: 'iconSettings', label: t('openSettings'), disabled: false, run: openSettings },
 ])
-const moreToolbarSeparators = new Set(['createFolder', 'rename', 'share', 'settings'])
+const moreToolbarSeparators = new Set(['settings'])
 
 function t(key: string) {
   return String((plugin.i18n as Record<string, string>)?.[key] || key)
@@ -580,11 +477,6 @@ function onWindowKeydown(event: KeyboardEvent) {
     clearSelectionMode()
     return
   }
-  if (event.key === 'Delete' && selectedItems.value.length) {
-    event.preventDefault()
-    deleteSelection()
-    return
-  }
   if (event.key === 'Enter' && selectedItems.value.length === 1) {
     event.preventDefault()
     openFile(selectedItems.value[0])
@@ -674,14 +566,6 @@ async function openImageViewer(item: FsItem) {
     urlOf: item => resolveDownloadUrl(itemPath(item)),
   })
 }
-
-const promptInput = (title: string, value = '', placeholder = '') => promptText({
-  title,
-  value,
-  placeholder,
-  cancelText: tf('cancel', 'Cancel'),
-  confirmText: tf('confirmAction', 'Confirm'),
-})
 
 async function refresh() {
   if (searchActive.value && searchInput.value.trim()) {
@@ -810,30 +694,6 @@ async function buildIndex() {
   }
 }
 
-async function createFolder() {
-  const value = await promptInput(tf('createFolder', 'Create Folder'), '', tf('folderNamePlaceholder', 'Folder name'))
-  const name = String(value || '').trim()
-  if (!name)
-    return
-  const resp = await fsMkdir(joinPath(currentPath.value, name))
-  handleRespWithNotifySuccess(resp, async () => {
-    await refresh()
-    notifyChanged()
-  })
-}
-
-async function createFile() {
-  const value = await promptInput(tf('createFile', 'Create File'), '', tf('fileNamePlaceholder', 'File name'))
-  const name = String(value || '').trim()
-  if (!name)
-    return
-  const resp = await fsNewFile(joinPath(currentPath.value, name), '', false)
-  handleRespWithNotifySuccess(resp, async () => {
-    await refresh()
-    notifyChanged()
-  })
-}
-
 async function openFile(item: FsItem) {
   if (item.is_dir) {
     await goPath(itemPath(item))
@@ -867,218 +727,7 @@ async function openPreviewModule(item: FsItem, kind = fileKind(item)) {
       showMessage(tf('previewModuleMissingOpenTools', 'Install the preview module from Tools first.'), 3000)
     return
   }
-  if (kind !== 'text') {
-    showMessage(tf('useDownloadAction', 'Use the toolbar or context menu to download this file.'), 3000)
-    return
-  }
   showMessage(tf('previewModuleMissingOpenTools', 'Install the preview module from Tools first.'), 3000)
-}
-
-async function deleteSelection() {
-  await deleteOpenListSelection({
-    clearSelection,
-    currentPath: currentPath.value,
-    items: selectedItems.value,
-    refresh,
-    t,
-    tf,
-  })
-}
-
-async function renameSelection() {
-  const item = primarySelectedItem.value
-  if (!item)
-    return
-  const value = await promptInput(tf('rename', 'Rename'), item.name, tf('renamePlaceholder', 'New name'))
-  const nextName = String(value || '').trim()
-  if (!nextName || nextName === item.name)
-    return
-  const resp = await fsRename(itemPath(item), nextName, false)
-  handleRespWithNotifySuccess(resp, async () => {
-    await refresh()
-    notifyChanged()
-    const nextItem = items.value.find(entry => entry.name === nextName)
-    if (nextItem)
-      selectOnly(nextItem)
-  })
-}
-
-async function runTransferAction(type: 'copy' | 'move') {
-  if (!selectedItems.value.length)
-    return
-  const value = await promptInput(
-    tf(type, type === 'copy' ? 'Copy' : 'Move'),
-    currentPath.value,
-    tf(type === 'copy' ? 'copyTargetPlaceholder' : 'moveTargetPlaceholder', 'Target directory path'),
-  )
-  const dstDir = normalizePath(String(value || ''))
-  if (!dstDir)
-    return
-  for (const group of selectedOpenListGroups(selectedItems.value, currentPath.value)) {
-    if (type === 'move' && group.dir === dstDir)
-      continue
-    const resp = type === 'copy'
-      ? await fsCopy(group.dir, dstDir, group.names, false, false, false)
-      : await fsMove(group.dir, dstDir, group.names, false, false)
-    if (resp.code !== 200) {
-      handleResp(resp)
-      return
-    }
-  }
-  showMessage(tf(type === 'copy' ? 'copyDone' : 'moveDone', type === 'copy' ? 'Copied' : 'Moved'), 2000)
-  if (type === 'move')
-    clearSelection()
-  await refresh()
-  notifyChanged()
-}
-
-async function copySelection() {
-  await runTransferAction('copy')
-}
-
-async function moveSelection() {
-  await runTransferAction('move')
-}
-
-async function shareSelection() {
-  if (!selectedItems.value.length)
-    return
-  await shareOpenListSelection({ itemPath, items: selectedItems.value, tf })
-}
-
-function openUpload() {
-  if (!ensureDriveTransfer(currentProvider.value, 'upload', tf))
-    return
-  uploadInputRef.value?.click()
-}
-
-function pushTransfer(type: 'upload' | 'download', name: string) {
-  const item: TransferItem = {
-    id: ++transferSeq,
-    name,
-    progress: null,
-    status: 'running',
-    type,
-    message: type === 'upload' ? tf('uploading', 'Uploading') : tf('downloadStarting', 'Starting'),
-  }
-  transferItems.value.push(item)
-  return item
-}
-
-function finishTransfer(item: TransferItem, status: TransferItem['status'], message: string, progress = item.progress) {
-  item.status = status
-  item.message = message
-  item.progress = progress
-}
-
-function clearFinishedTransfers() {
-  transferItems.value = transferItems.value.filter(item => item.status === 'running')
-}
-
-function onTransferDragLeave(event: DragEvent) {
-  const current = event.currentTarget as HTMLElement
-  const next = event.relatedTarget as Node | null
-  if (!next || !current.contains(next))
-    transferDragging.value = false
-}
-
-async function uploadFile(file: File) {
-  const item = pushTransfer('upload', file.name)
-  try {
-    const payload = await fsUploadFile(joinPath(currentPath.value, file.name), file, (progress) => {
-      item.progress = progress
-      item.message = progress >= 95 && progress < 100 ? tf('processing', 'Processing') : `${progress}%`
-    })
-    if (payload.code !== 200)
-      throw new Error(payload.message || `Siyuan Cloud code ${payload.code}`)
-    finishTransfer(item, 'done', tf('done', 'Done'), 100)
-    return true
-  } catch (error) {
-    finishTransfer(item, 'error', error instanceof Error ? error.message : String(error))
-    return false
-  }
-}
-
-async function uploadFiles(files: File[]) {
-  if (!files.length)
-    return
-  if (!ensureDriveTransfer(currentProvider.value, 'upload', tf))
-    return
-  let failed = false
-  for (const file of files)
-    failed = !await uploadFile(file) || failed
-  if (!failed)
-    showMessage(tf('uploadDone', 'Upload completed'), 2000)
-  await refresh()
-  notifyChanged()
-}
-
-async function onTransferDrop(event: DragEvent) {
-  transferDragging.value = false
-  if (!ensureDriveTransfer(currentProvider.value, 'upload', tf))
-    return
-  const files = Array.from(event.dataTransfer?.files || [])
-  await uploadFiles(files)
-}
-
-async function onUploadChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const files = Array.from(input.files || [])
-  try {
-    await uploadFiles(files)
-  } finally {
-    input.value = ''
-  }
-}
-
-async function downloadItem(item: FsItem) {
-  if (!ensureDriveTransfer(currentProvider.value, 'download', tf))
-    return
-  let transfer: TransferItem | null = null
-  try {
-    const targetPath = await selectSavePath(item.name, {
-      cancel: tf('cancel', 'Cancel'),
-      confirm: tf('download', 'Download'),
-      title: tf('saveAs', 'Save as'),
-    })
-    if (!targetPath)
-      return
-    transfer = pushTransfer('download', item.name)
-    transfer.message = tf('downloading', 'Downloading')
-    const result = await downloadOpenListItem({
-      item,
-      itemPath,
-      provider: currentProvider.value,
-      tf,
-      targetPath,
-      onProgress: (progress) => {
-        transfer.progress = progress
-        transfer.message = `${progress}%`
-      },
-    })
-    if (result === 'cancelled') {
-      transferItems.value = transferItems.value.filter(current => current.id !== transfer.id)
-      return
-    }
-    finishTransfer(transfer, 'done', tf('done', 'Done'), 100)
-  } catch (error) {
-    if (transfer)
-      finishTransfer(transfer, 'error', error instanceof Error ? error.message : String(error))
-    else
-      showErrorMessage(error)
-  }
-}
-
-async function downloadSelection() {
-  if (!ensureDriveTransfer(currentProvider.value, 'download', tf))
-    return
-  for (const item of downloadableSelection.value)
-    await downloadItem(item)
-}
-
-async function sendSelectionToMotrixNext() {
-  for (const item of downloadableSelection.value)
-    await sendOpenListItemToMotrixNext({ item, itemPath, tf })
 }
 
 function openSettings() {
@@ -1100,10 +749,6 @@ function openToolbarMoreMenu(event: MouseEvent) {
   menu.open({ x: event.clientX, y: event.clientY })
 }
 
-function notifyChanged() {
-  window.dispatchEvent(new CustomEvent('siyuan-cloud:changed'))
-}
-
 function openBackgroundMenu(event: MouseEvent) {
   if ((event.target as HTMLElement)?.closest?.('.b3-list-item'))
     return
@@ -1113,43 +758,19 @@ function openBackgroundMenu(event: MouseEvent) {
     label: tf('refresh', 'Refresh'),
     click: () => refresh(),
   })
-  menu.addItem({
-    icon: 'iconUpload',
-    label: tf('upload', 'Upload'),
-    click: () => openUpload(),
-  })
-  menu.addSeparator({ id: 'separator_create' })
-  menu.addItem({
-    icon: 'iconFolder',
-    label: t('createFolder'),
-    click: () => createFolder(),
-  })
-  menu.addItem({
-    icon: 'iconFile',
-    label: t('createFile'),
-    click: () => createFile(),
-  })
   menu.open({ x: event.clientX, y: event.clientY })
 }
 
 function openItemMenu(event: MouseEvent, item: FsItem) {
   openOpenListFileItemMenu({
     copyLink,
-    copySelection,
-    deleteSelection,
-    downloadItem: (target: FsItem) => isSelected(target) && downloadableSelection.value.length > 1 ? downloadSelection() : downloadItem(target),
     event,
     isSelected,
     item,
     itemPath,
-    moveSelection,
     openFile,
-    renameSelection,
     selectOnly,
-    sendToMotrixNext: (target: FsItem) => isSelected(target) && downloadableSelection.value.length > 1 ? sendSelectionToMotrixNext() : sendOpenListItemToMotrixNext({ item: target, itemPath, tf }),
-    shareSelection,
     t,
-    tf,
   })
 }
 

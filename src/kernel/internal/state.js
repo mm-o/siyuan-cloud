@@ -6,14 +6,16 @@ import {
 } from "./conf/const.js";
 import { defaultSettings } from "./bootstrap/data/settings.js";
 import { defaultState } from "./bootstrap/data/state.js";
-import {
-  defaultAdminUser,
-  defaultGuestUser,
-  normalizeUser,
-  USER_ROLE,
-} from "./model/user.js";
 
 const lastWritten = new Map();
+const writeQueues = new Map();
+
+const enqueueWrite = (path, run) => {
+  const prev = writeQueues.get(path) || Promise.resolve();
+  const next = prev.catch(() => {}).then(run);
+  writeQueues.set(path, next);
+  return next;
+};
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -53,12 +55,13 @@ const readJson = async (storage, path) => {
   }
 };
 
-const writeJson = async (storage, path, value) => {
+const writeJson = (storage, path, getValue) => enqueueWrite(path, async () => {
+  const value = typeof getValue === "function" ? getValue() : getValue;
   const content = JSON.stringify(value, null, 2);
   if (lastWritten.get(path) === content) return;
   await storageCall(() => storage.put(path, content));
   lastWritten.set(path, content);
-};
+});
 
 const parseJsonObject = (value) => {
   try {
@@ -71,21 +74,12 @@ const parseJsonObject = (value) => {
 const pickConfigState = (state) => ({
   version: 1,
   settings: state.settings || {},
-  users: state.users || [],
   storages: state.storages || [],
-  metas: state.metas || [],
-  sharings: state.sharings || [],
-  ssh_keys: state.ssh_keys || [],
 });
 
 const pickRuntimeState = (state) => ({
   version: 1,
   entries: state.entries || {},
-  tasks: state.tasks || {},
-  messages: state.messages || [],
-  scan: state.scan || { status: "idle", total: 0, done: 0 },
-  webdav_locks: state.webdav_locks || {},
-  s3_multipart_uploads: state.s3_multipart_uploads || {},
 });
 
 const pickSearchState = (state) => ({
@@ -93,21 +87,6 @@ const pickSearchState = (state) => ({
   index_progress: state.index_progress || {},
   search_nodes: state.search_nodes || [],
 });
-
-const normalizeUsers = (users) => {
-  const normalized = Array.isArray(users) ? users.map(normalizeUser) : [];
-  if (!normalized.some((user) => user.role === USER_ROLE.ADMIN)) {
-    normalized.unshift(defaultAdminUser());
-  }
-  if (!normalized.some((user) => user.role === USER_ROLE.GUEST)) {
-    normalized.push(defaultGuestUser());
-  }
-  return normalized.map((user, index) => ({
-    ...user,
-    id: Number(user.id || index + 1),
-    disabled: user.role === USER_ROLE.ADMIN ? false : !!user.disabled,
-  }));
-};
 
 const normalizeStorages = (storages) => (Array.isArray(storages) ? storages : [])
   .filter((storage) => storage?.driver !== "SiYuanKernel");
@@ -121,9 +100,9 @@ const normalizeDomains = (domains) => {
 
 export const saveState = async (storage, state, domains) => {
   const items = new Set(normalizeDomains(domains));
-  if (items.has("config")) await writeJson(storage, CONFIG_FILE, pickConfigState(state));
-  if (items.has("runtime")) await writeJson(storage, RUNTIME_FILE, pickRuntimeState(state));
-  if (items.has("search")) await writeJson(storage, SEARCH_INDEX_FILE, pickSearchState(state));
+  if (items.has("config")) await writeJson(storage, CONFIG_FILE, () => pickConfigState(state));
+  if (items.has("runtime")) await writeJson(storage, RUNTIME_FILE, () => pickRuntimeState(state));
+  if (items.has("search")) await writeJson(storage, SEARCH_INDEX_FILE, () => pickSearchState(state));
 };
 
 export const loadConfigState = async ({ storage }) => {
@@ -131,11 +110,7 @@ export const loadConfigState = async ({ storage }) => {
   if (!config) return null;
   return {
     settings: { ...defaultSettings(), ...(config.settings || {}) },
-    users: normalizeUsers(config.users),
     storages: normalizeStorages(config.storages),
-    metas: config.metas || [],
-    sharings: config.sharings || [],
-    ssh_keys: config.ssh_keys || [],
   };
 };
 
@@ -154,23 +129,14 @@ export const loadState = async ({ now, storage }) => {
           }
         : null
     );
-    if (loaded && (loaded.entries || loaded.users || loaded.storages || loaded.sharings)) {
+    if (loaded && (loaded.entries || loaded.storages || loaded.settings)) {
       return {
         shouldSave: !!legacyState,
         state: {
           ...defaultState(now),
           ...loaded,
           settings: { ...defaultSettings(), ...(loaded.settings || {}) },
-          users: normalizeUsers(loaded.users),
           storages: normalizeStorages(loaded.storages),
-          tasks: loaded.tasks || {},
-          metas: loaded.metas || [],
-          messages: loaded.messages || [],
-          ssh_keys: loaded.ssh_keys || [],
-          scan: loaded.scan || { status: "idle", total: 0, done: 0 },
-          webdav_locks: loaded.webdav_locks || {},
-          s3_multipart_uploads: loaded.s3_multipart_uploads || {},
-          sharings: loaded.sharings || [],
           index_progress: loaded.index_progress || parseJsonObject(loaded.settings?.index_progress),
           search_nodes: loaded.search_nodes || [],
         },

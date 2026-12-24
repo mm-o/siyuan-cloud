@@ -467,43 +467,4 @@ export const createS3Driver = ({ client }) => ({
     const range = headerValue(options.requestHeaders, "Range");
     return { link: signedProxyGetLink(storage.addition_json, keyFor(relPath), range ? { Range: range } : {}) };
   },
-  async mkdir(storage, relPath) {
-    const addition = storage.addition_json;
-    const name = placeholderName(addition);
-    await signedRequest(client, addition, "PUT", keyFor(normalizePath(relPath + "/" + name)), { body: "" });
-  },
-  async move(storage, relPath, dstRelPath) {
-    const addition = storage.addition_json;
-    await copyPath(client, addition, relPath, dstRelPath);
-    await removePath(client, addition, relPath);
-  },
-  async copy(storage, relPath, dstRelPath) {
-    const addition = storage.addition_json;
-    await copyPath(client, addition, relPath, dstRelPath);
-  },
-  async remove(storage, relPath) {
-    await removePath(client, storage.addition_json, relPath);
-  },
-  async rename(storage, relPath, newName) {
-    const addition = storage.addition_json;
-    await copyPath(client, addition, relPath, dirname(relPath), newName);
-    await removePath(client, addition, relPath);
-  },
-  async put(storage, relPath, content, mime, options = {}) {
-    const signingBody = options.bodyEncoding === "base64" ? base64ToBytes(content || "") : (content || "");
-    await signedRequest(client, storage.addition_json, "PUT", keyFor(relPath), {
-      body: content || "",
-      contentType: mime || "application/octet-stream",
-      payloadEncoding: options.bodyEncoding === "base64" ? "base64" : undefined,
-      signingBody,
-    });
-  },
-  async getDirectUploadInfo(storage, relPath) {
-    const addition = storage.addition_json;
-    if (!addition.enable_direct_upload) throw new Error("direct upload is not implemented for this storage");
-    return {
-      upload_url: presignPutObject(addition, keyFor(relPath)),
-      method: "PUT",
-    };
-  },
 });

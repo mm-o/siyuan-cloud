@@ -1,9 +1,10 @@
-﻿# 内核侧架构
+﻿# 内核与前端架构（v0.8.8）
 
 思源加载插件包目录里的 `kernel.js`。仓库不维护根目录生成物；源码入口是 `src/kernel/index.js`，构建由 Vite 输出到 `dist/kernel.js` 或开发插件目录。
 
 ```text
-src/kernel/**/*.js -> Vite kernel build step -> dist/kernel.js
+src/kernel/**/*.js -> scripts/build-kernel.mjs (Vite IIFE) -> dist/kernel.js (~838 KB unminified)
+src/**/*.{ts,vue,scss} -> vite.config.ts -> dist/index.js + dist/index.css
 ```
 
 ## OpenList 对齐映射
@@ -76,26 +77,25 @@ OpenList-compatible JSON 响应统一使用：
 
 存储挂载按最长 `mount_path` 分派。`driverRuntime.resolve` 对齐 OpenList `op.GetStorageAndActualPath` 的边界：HTTP 层路径只在这里拆成 storage 和挂载内 `actualPath`，driver 只接收挂载内路径。`driverRuntime.resolve` 同时给 driver 注入 storage-scoped `saveDriverStorage` callback，用来复刻 OpenList `MustSaveDriverStorage -> saveDriverStorage` 边界。
 
-当前已有初始 runtime adapter：
+当前已有初始 runtime adapter（共 19 个驱动目录，注册于 `src/kernel/internal/driver/registry.js`）：
 
-- `OpenList` / `AListV3`
+- `SiYuanWorkspace`
+- `OpenList` / `AListV3` / `AList V3`（本机/内网地址另有前端 `src/utils/openlist_direct.ts` 直连快捷路径）
 - `WebDav`
 - `S3` / `Doge`
-- `115 Cloud`
+- `115 Cloud`、`115 Open`、`115 Share`
 - `OneDrive`
 - `123Pan`
 - `BaiduNetdisk`
 - `GitHub Releases`
 - `AliyundriveOpen`
-- `189Cloud`
-- `189CloudPC`
-- `189CloudTV`
-- `Quark`
-- `UC`
-- `QuarkOpen`
-- `QuarkTV`
-- `UCTV`
+- `189Cloud`、`189CloudPC`、`189CloudTV`
+- `Quark`、`UC`、`QuarkOpen`、`QuarkTV`、`UCTV`
 - `WPS`
+
+桌面端前端独占驱动：
+
+- `Local`（`src/utils/local_fs.ts`，通过 Electron `window.require('fs')` 直接读写本地磁盘）
 
 `/api/admin/driver/names` 只暴露已接 runtime 或前端可处理的驱动，Dock 挂载列表不再显示纯 metadata-only driver。其他 OpenList driver 名称仍保留在 `src/kernel/internal/driver/info.js` 和 `/api/admin/driver/list` 作为 metadata/config-only placeholder，等待按 `docs/OpenList-main/drivers/*` 继续迁移。`Local` 不走 kernel 代理：思源 kernel 插件运行时不能直接访问宿主文件系统，`forwardProxy` 也会拦截 loopback/private IP；桌面端由前端 Electron `window.require('fs')` 直接读写本地目录，FileTab 和 Dock 仍复用同一套 `fs*` helper 与右键菜单逻辑。
 
@@ -144,7 +144,11 @@ Dock 表单的新挂载默认值允许少量体验型偏置：BaiduNetdisk 默�
 - `src/utils/api.ts` 对齐 OpenList Frontend `utils/api.ts`，只放 FS helper。
 - `src/utils/request.ts` 对齐 OpenList Frontend `utils/request.ts` 的 `r.post/r.put` 边界，并适配 SiYuan 私有路由前缀。
 - `src/utils/handle_resp.ts` 对齐 OpenList Frontend `utils/handle_resp.ts`，把 notify 映射到 `showMessage`。
-- `src/utils/archive.ts` 对齐 OpenList Frontend archive preview 的 `fsArchiveMeta -> fsArchiveList -> raw_url + inner` 流程；普通远端/虚拟 FS 压缩包读取能力落在后端 archive handler，本地 Local ZIP/tar/tgz 是 SiYuan 桌面端例外，由前端 Electron 按需读取本地字节并复用同一套 archive reader。内部文件打开复用既有预览边界：图片走 Viewer，音视频优先交给思播兼容入口后回退内嵌播放器，PDF/书籍优先调用 SiReader 公开 `openEpubTab(file,title)` 后回退 iframe；列表渲染不预解压、不提前创建 blob URL。
+- `src/utils/file_block.ts`：承载思源原生融合层的 `/思盘` 斜杠文件选择器与动态文件列表自定义块（`;;;siyuan-cloud/file-list`），在文档中直接渲染并刷新云盘目录内容。
+- `src/components/PreviewTab.vue` 与 `src/utils/preview_modules.ts`：按需从 CDN 拉取并安装到 `/data/public/preview-modules` 的预览扩展模块（`Open File Viewer` / `Flyfish File Viewer`），支持 300+ 格式在思源自定义 Tab 内预览；分类启用状态存于 `localStorage`。
+- `src/utils/local_fs.ts`：桌面端 `Local` 驱动的 Electron `fs` 实现，不走 kernel HTTP 代理。
+- `src/utils/openlist_direct.ts`：针对 `localhost` / 私网 IP 的 OpenList/AList 挂载，在前端直接 `fetch` 上游 API，绕开思源 v3.7.0 `forwardProxy` 的 SSRF 私网拦截。
+- `src/config/drive_policy.ts`：前端上传/直链下载的驱动黑名单拦截（当前与后端 `/api/public/api` 的 `driver_capabilities` 存在漂移，后续应收口到统一能力矩阵）。
 - `src/utils/dock.ts` 只承载 Dock 管理流：登录、挂载、driver form、config import/export、`external_previews`、验证。
 - `src/utils/status.ts` 固定使用私有 HTTP status route，避免当前 SiYuan kernel plugin 的 `/ws/plugin/rpc` 通知通道偶发握手失败影响 Dock；内核仍保留 `siyuan-cloud.status` RPC 供 smoke 和后续能力验证。
 - `src/utils/icon.ts` 保留文件图标映射。
@@ -165,10 +169,24 @@ Companion 插件集成复用普通链接点击边界，不进入内核 API。文
 
 ## 验证
 
-- `pnpm build`：构建前端和内核 bundle。
+- `pnpm build`：构建前端和内核 bundle（含 `package.zip`）。
 - `node --check dist/kernel.js`：检查生成内核 JS 语法。
 - `pnpm test:kernel`：运行 `scripts/kernel-route-smoke.mjs`，覆盖 status HTTP/RPC、FS、task、meta、share、WebDAV、S3、ZIP/tar/tgz archive meta/list/extract/decompress、ZIP encrypted detect/501 boundary、share archive meta/list/`/sad` extract、`/ad`/`/ap` extract、offline placeholder、torrent parse/upload_parse/generate 和 rapid-upload driver-boundary，以及 Quark 目录名尾随空格和连续 `/p` Range 请求缓存路径。
+- `pnpm test:preview-modules`：运行 `scripts/preview-modules-smoke.mjs`，覆盖预览模块分类与适配器校验。
+- `npx tsc --noEmit`：检查前端 TypeScript 类型。
 - i18n key diff：确认 `src/i18n/en_US.json` 与 `src/i18n/zh_CN.json` key 完全一致。
+
+## 已知架构边界与演进记录（2026-12 纯只读重构）
+
+已在本轮架构收口中完成：
+- **全面只读化（方案 A）**：彻底移除云盘写操作（上传/新建/重命名/移动/复制/删除/离线下载/压缩包解压写入/WebDAV 与 S3 写入）、内置下载器/Motrix 转发、任务页与任务系统（`/api/task/*`）、分享页与分享系统（`/api/share/*`、`/sd/*`、`/sad/*`）、磁力/种子工具（`/api/fs/torrent/*`）。
+- **核心优势保留**：保留 25+ 驱动挂载浏览、目录树/图片瀑布流、300+ 格式预览（PreviewTab）、Viewer.js 图片预览、压缩包在线只读浏览（ZIP/tar/tgz Range 读取）、搜索索引、`/p` 流式代理播放（思播/思阅）、文档外链与 `/思盘` 动态目录块、只读 WebDAV 与只读 S3（支持挂载云盘）。
+- **稳定性与门禁**：`activeCookies` 并发安全栈 + `state.js` 按域串行写队列 + `pnpm typecheck` 归零通过；`dist/kernel.js` 从 872 KB 降至 ~699 KB，`dist/index.js` 从 295 KB 降至 ~258 KB。
+
+仍待后续演进：
+- **默认令牌与凭证落盘**：默认管理令牌固定为 `siyuan-cloud-token`，且云盘 cookie/refresh_token/密码以明文 JSON 存在可同步的 `config.json` 中。
+- **驱动内部残留写代码清理**：其余驱动文件内未暴露给路由的旧写方法可逐步清理，进一步缩减 `dist/kernel.js` 体积。
+- **预览模块外网 CDN 依赖**：`src/utils/preview_modules.ts` 依赖公共 CDN，后续可补镜像源/离线包支持。
 
 ## 2026-06-25 Archive / Torrent 接续状态
 

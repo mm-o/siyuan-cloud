@@ -20,9 +20,9 @@
     "zh_CN": "思盘-思源文件与网盘管理器"
   },
   "description": {
-    "default": "A cloud-drive aggregation manager for SiYuan: mount 25+ cloud drives and disks, preview 300+ formats, work with SiYuan Reader/Media Player, share online, insert file links, and use cloud files as image/video beds without filling your workspace.",
-    "en_US": "A cloud-drive aggregation manager for SiYuan: mount 25+ cloud drives and disks, preview 300+ formats, work with SiYuan Reader/Media Player, share online, insert file links, and use cloud files as image/video beds without filling your workspace.",
-    "zh_CN": "思源网盘聚合管理器：支持 25+ 网盘和磁盘挂载、300+ 文件格式预览，联动思阅和思播，在线分享、文件链接插入文档、图床/视频文件床一站完成，让远程文件随时可用，思源空间 0 负担。"
+    "default": "A read-only cloud-drive aggregation and preview engine for SiYuan: mount 25+ cloud drives and disks, browse directories, preview 300+ formats, play media with SiYuan Reader/Media Player, and insert cloud file links into notes with zero workspace bloat.",
+    "en_US": "A read-only cloud-drive aggregation and preview engine for SiYuan: mount 25+ cloud drives and disks, browse directories, preview 300+ formats, play media with SiYuan Reader/Media Player, and insert cloud file links into notes with zero workspace bloat.",
+    "zh_CN": "思源只读网盘聚合与预览引擎：支持 25+ 网盘和磁盘挂载、目录浏览、300+ 文件格式预览、联动思阅和思播流式播放、文档外链引用与动态目录块，不修改云盘文件，让思源空间 0 负担。"
   },
   "readme": {
     "default": "README.md",

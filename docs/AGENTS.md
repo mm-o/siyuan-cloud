@@ -1,123 +1,95 @@
 # AGENTS.md
 
+> Updated for `siyuan-cloud` (思盘) `v0.8.8` — **Pure Read-Only Architecture**.
+
 ## Purpose
 
-This is a standalone SiYuan plugin named `siyuan-cloud`, with the user-facing product name 思盘. It is based on `siyuan-note/plugin-sample-vite-vue`.
+`siyuan-cloud` (思盘) is a standalone SiYuan plugin (based on `siyuan-note/plugin-sample-vite-vue`, separate from `siyuan-sireader`) that ports an **OpenList-compatible read-only file/cloud-drive capability layer** into SiYuan's kernel plugin runtime and integrates it natively into SiYuan's knowledge workflow.
 
-It is separate from `siyuan-sireader`.
+## Core Principles (Hard Rules)
 
-## Goal
+1. **极限精简原则（No Bloat / No Patches / Root-Cause Fix Only）**:
+   - 不要留冗余代码、不要打临时补丁、不要为了兼容废弃功能留死路径；遇到架构或边界问题直接从根源改到位。
+   - 删除功能时必须前后端、驱动、状态字段、测试、文档一并清干净。
+2. **纯只读 & 零用户系统（Read-Only, Direct Mount）**:
+   - 云盘写操作（上传/新建/重命名/移动/复制/删除/离线下载/压缩包解压写入/WebDAV 与 S3 写）、内置下载器/Motrix、任务系统、分享系统、磁力/种子工具、**用户/登录/JWT/Meta/2FA/SSH Key/SSO/WebAuthn 子系统**均已彻底移除。
+   - `/plugin/private/siyuan-cloud/*` 本身受思源本体 `CheckAuth` + `CheckAdminRole` 保护，直接挂载即用，彻底杜绝内部 token 401 错配。
+   - 新增驱动只需实现只读 + 认证方法：`list`、`get`、`link`/`read`、`test`/`verify`（以及可选 `other`/`details`）；刷新后的 token/cookie 统一通过 `storage.saveDriverStorage(updatedAddition)` 持久化。
+3. **OpenList 读面兼容**:
+   - 不启动 OpenList Go 二进制；在 `src/kernel/**` 用 JS 复刻 OpenList 只读路由与响应形状（`/api/fs/{list,get,get_by_id,dirs,search,link,other}`、`/api/fs/archive/{meta,list}`、`/p/*`、`/d/*`、`/ae/*`、`/dav/*`、`/s3/*`、`/api/admin/{storage,driver,setting,config,index}/*`、`/api/public/*`）。
+4. **流式代理边界**:
+   - `/d/<path>` 与 `/p/<path>` 必须走 `fs.Link -> common.Proxy -> body.proxy`。禁止在 goja 内拉取完整音视频正文。`/api/network/forwardProxy` 仅用于云盘 API、认证刷新、链接解析与小体积 Range 读取（如 ZIP EOCD）。
+5. **安全基线**:
+   - 不维护插件内部令牌或用户密码；私网安全由思源私有路由保障，S3 可选配置 `s3_access_key_id` / `s3_secret_access_key` 开启 AWS SigV4 校验。
+   - Dock 状态页明确提示 `.siyuan/syncignore` 状态并提供一键复制 `/storage/petal/siyuan-cloud/**` 规则。
+6. **Companion 契约 & 原生 UI**:
+   - 对外通过 OpenList HTTP API、DOM `data-href` 和 `siyuan://plugins/siyuan-cloud/open?path=...` 协作，禁止硬编码其他插件的私有 `window.*` API。
+   - UI 优先使用思源原生 `b3-*`、`block__icon`、`protyle-breadcrumb`、`fn__*` 和 `var(--b3-*)`。
 
-Port OpenList-compatible behavior into SiYuan's kernel plugin system.
+## Entry Points & Key Modules
 
-Do not import or launch the OpenList Go backend. Recreate compatible APIs and behavior in JavaScript using the SiYuan kernel plugin runtime.
+### Frontend (`src/`)
+- Plugin lifecycle, `/思盘` slash picker, `siyuan://plugins/siyuan-cloud/open`, legacy `siyuan-cloud://` media rewrite: `src/index.ts`
+- Vue bootstrap & token loader (`plugin.loadData('config.json')`): `src/main.ts`
+- Vue controller (Tab / Dock / TopBar registration & `window._siyuan_cloud`): `src/App.vue`
+- Dock panel (Files tree, Mounts, Users, Tools [Preview Modules / Index / Config / External Previews], Status/About): `src/components/Dock.vue` + `src/utils/dock.ts`
+- Main read-only file browser custom tab (singleton, list + image masonry, search, drag-to-doc): `src/components/FileTab.vue`
+- Preview module tab: `src/components/PreviewTab.vue` + `src/utils/preview_modules.ts` *(scheduled for redesign)*
+- Dynamic file list custom block (`;;;siyuan-cloud/file-list`) & slash picker: `src/utils/file_block.ts`
+- Shared read-only file actions & UI helpers: `src/utils/file_actions.ts`, `src/utils/file_ui.ts`
+- OpenList frontend read-only API/request adapters: `src/utils/api.ts`, `src/utils/request.ts`, `src/utils/handle_resp.ts`, `src/utils/status.ts`
+- Desktop-only read-only Local disk runtime (`window.require('fs')`): `src/utils/local_fs.ts`
+- Local/LAN read-only OpenList/AList direct shortcut: `src/utils/openlist_direct.ts`
+- Icons & generated Feishu doc links: `src/utils/icon.ts`, `src/utils/feishuDocs.generated.ts`
 
-The porting preference is:
+### Kernel (`src/kernel/`)
+- Entry & lifecycle (`activeCookies` concurrency-safe stack + `lastSessionCookie`, RPC `siyuan-cloud.status`): `src/kernel/index.js`
+- Build output: `dist/kernel.js` (~602 KB unminified IIFE). **禁止手改任何生成物 `kernel.js`。**
+- Split persistence with per-domain serialized write queue + strong token rotation: `src/kernel/internal/state.js` (`config.json`, `runtime.json`, `search-index.json`)
+- Router & read-only protocol servers: `src/kernel/server/router.js`, `src/kernel/server/webdav.js` (`OPTIONS/PROPFIND/GET/HEAD`), `src/kernel/server/s3.js` (`OPTIONS/GET/HEAD` + SigV4)
+- Common response & streaming proxy: `src/kernel/server/common/response.js`, `src/kernel/server/common/proxy.js`
+- Handlers: `src/kernel/server/handles/{admin,archive,auth,compat,fs,index,message,meta,public,scan,security,status}.js`
+- Drivers: `src/kernel/internal/driver/registry.js` (19 driver folders, 25+ aliases; pure read-only)
 
-1. Keep the directory and module names aligned with OpenList wherever practical.
-2. Copy OpenList request/response structs, route names, status messages, field names, and control flow as directly as the JavaScript kernel runtime allows.
-3. Only rewrite behavior when Go-only dependencies, external processes, databases, or unsupported kernel APIs make a direct port impossible.
-4. When a direct port is blocked, create a structured compatibility placeholder instead of silently changing behavior.
-5. Update `docs/siyuan-cloud-migration-plan.md`, `docs/kernel-architecture.md`, `docs/kernel-plugin-notes.md`, and the Dock progress after each completed capability batch.
-6. Use `docs/platform-roadmap.md` as the long-term product/platform boundary: keep OpenList-compatible APIs as the base layer, and add SiYuan-native integrations through stable links, capability discovery, and companion-plugin contracts.
+## Development, Build & Release Workflow (Mandatory Checklist)
 
-This is important for conversation continuity: future agents should be able to compare a module under `src/kernel/**` with the matching OpenList source file and continue migration by copying/adapting nearby code instead of inventing a new design.
+每次功能迭代、架构调整或发版必须严格执行以下步骤，缺一不可：
 
-## Entry Points
-
-- Front-end lifecycle: `src/index.ts`
-- Vue management panel: `src/App.vue`
-- Dock account/mount/settings panel: `src/components/Dock.vue`
-- Main file manager custom tab: `src/components/FileTab.vue`
-- Kernel source entry: `src/kernel/index.js`
-- Generated kernel bundle: `dist/kernel.js` for release, or the configured dev plugin directory during `pnpm dev`
-- Manifest: `plugin.json`
-- Build config: `vite.config.ts`
-
-Do not keep or hand-edit a generated root `kernel.js`; edit `src/kernel/**`, then run `pnpm dev` or `pnpm build`. The build writes `kernel.js` directly into the target plugin output directory.
-
-## Reference Source Locations
-
-- SiYuan dev source: `docs/siyuan-master`
-- OpenList latest local source: `docs/OpenList-main`
-- OpenList router reference: `docs/OpenList-main/server/router.go`
-- OpenList common response reference: `docs/OpenList-main/server/common/common.go`
-- OpenList handlers: `docs/OpenList-main/server/handles`
-- OpenList internal FS/op/archive/task references: `docs/OpenList-main/internal/fs`, `docs/OpenList-main/internal/op`, `docs/OpenList-main/internal/archive`
-- SiYuan kernel plugin references: `docs/siyuan-master/kernel/plugin`
-- SiYuan file API references: `docs/siyuan-master/kernel/api/file.go`
-- Platform roadmap: `docs/platform-roadmap.md`
-
-## Current Architecture Mapping
-
-- `src/kernel/server/common` mirrors OpenList `server/common`.
-- `src/kernel/server/handles` mirrors OpenList `server/handles`.
-- `src/kernel/server/router.js` mirrors OpenList `server/router.go`.
-- `src/kernel/server/webdav.js` mirrors OpenList `server/webdav.go` and `server/webdav/*`.
-- `src/kernel/server/s3.js` mirrors OpenList `server/s3.go` and `server/s3/*`.
-- `src/kernel/internal/conf` mirrors OpenList `internal/conf`.
-- `src/kernel/internal/model` mirrors OpenList `internal/model` where useful.
-- `src/kernel/internal/fs` mirrors OpenList `internal/fs`.
-- `src/kernel/internal/driver` mirrors OpenList `internal/driver` and `drivers/*`; runtime adapters should keep copying OpenList addition fields and behavior as directly as possible.
-- `src/kernel/internal/bootstrap/data` mirrors OpenList `internal/bootstrap/data`.
-- Frontend management helpers use the current short names: `src/utils/dock.ts` for Dock API flow and `src/utils/icon.ts` for file icon mapping.
-
-## Runtime
-
-Requires a SiYuan build with kernel plugin support from PR #17487. Do not rely on the visible version number; some dev builds contain the feature before the version is bumped.
-
-Private routes are under:
-
-```text
-/plugin/private/siyuan-cloud/*
+### 1. 代码开发与本地验证
+```powershell
+pnpm typecheck             # 前端 TypeScript 零报错门禁 (tsc --noEmit)
+pnpm test:kernel           # 内核只读路由/驱动/鉴权/压缩包/WebDAV/S3 回归测试
+pnpm test:preview-modules  # 预览模块测试
 ```
+- 确认 `src/i18n/en_US.json` 与 `src/i18n/zh_CN.json` key 完全一致。
 
-Current RPC:
+### 2. 构建到思源插件目录与真机验证（每次完成修改必做）
+- **硬性要求**：每次完成代码修改后，**必须**执行生产构建并将最新 `dist/*` 同步到 `.env` 中 `VITE_SIYUAN_WORKSPACE_PATH` 指向的思源插件目录（如 `E:/Siyuan/data/plugins/siyuan-cloud`），确保用户在思源内重载插件即可直接看到最新效果。
+- 生产构建、校验并同步到插件目录：
+  ```powershell
+  pnpm build               # 构建 dist/index.js + dist/kernel.js + package.zip
+  node --check dist/kernel.js
+  Copy-Item -Path "dist\*" -Destination "E:\Siyuan\data\plugins\siyuan-cloud" -Recurse -Force
+  ```
+- 本地开发实时监听（`.env` 配置 `VITE_SIYUAN_WORKSPACE_PATH` 或 `VITE_DEV_DIST_DIR`，见 `.env.example`）：
+  ```powershell
+  pnpm dev                 # 监听前端并输出到插件目录
+  pnpm dev:kernel          # 监听 src/kernel 并输出 kernel.js 到 dev/插件目录
+  ```
 
-```text
-siyuan-cloud.status
+### 3. 文档站、说明文档与更新日志同步（每次可见变更必做）
+- **插件说明文档**：同步更新 `README.md`、`README_zh_CN.md`、`plugin.json`（中英文 `description`）。
+- **更新日志**：
+  - `assets/docs/zh_CN/更新日志.md`
+  - `assets/docs/en_US/CHANGELOG.md`
+  - `docs/site/changelog/sipan.mdx`
+- **文档站（`docs/site/sipan/` -> `https://docs.745201.xyz`）**：
+  - 功能变更同步更新 `docs/site/sipan/{overview,quickstart,files-and-links,preview,data-and-sharing,api-and-troubleshooting}.mdx` 及 `meta.json`。
+  - 驱动变更同步更新 `docs/site/sipan/drivers/*.mdx`。
+  - UI 变更同步更新 `docs/site/media/*.webp` 压缩截图。
+- **开发文档**：同步更新 `docs/AGENTS.md` 与 `docs/kernel-architecture.md`。
+
+### 4. 发布命令
+```powershell
+pnpm release:patch         # 或 release:minor / release:major
 ```
-
-Frontend split:
-
-- Top bar opens the Siyuan Cloud file manager as a SiYuan custom tab.
-- Dock is for account login, user management, mount management, settings/progress/verification.
-- The 思盘 kernel plugin exposes OpenList-compatible HTTP APIs under `/plugin/private/siyuan-cloud`. Companion tools and plugins should call the HTTP surface directly, for example `/plugin/private/siyuan-cloud/api/fs/get`, `/api/fs/list`, `/d`, `/p`, `/dav`, and `/s3`, just as they would call a normal OpenList server with a different base URL. `/api/public/api` returns a machine-readable API index. The frontend file manager must not hardcode `window.siyuanMediaPlayer` or other player-specific integrations. Image files use SiYuan's native Viewer.js image preview path.
-- Use SiYuan native `b3-*` classes and `var(--b3-*)` theme variables for plugin UI before adding custom visual styling.
-- Plugin docs are maintained locally as Markdown (`README*.md` and `assets/docs/**`) and synced to Feishu with `pnpm docs:feishu`. Runtime docs are static Feishu URLs generated into `src/utils/feishuDocs.generated.ts`; `src/App.vue` only opens those links. Do not reintroduce SiYuan notebook/doc writes or `import.meta.glob` for docs.
-- Dock mount input labels are localized with `driverField.*` and `driverFieldHelp.*`; keep the actual addition JSON keys unchanged so imported OpenList configs remain compatible. The mount form keeps OpenList-style storage management actions for every driver: add, update by existing storage id, enable/disable, delete, export addition JSON, and import addition JSON, with `/api/admin/driver/test` used before add/update when a runtime adapter exposes validation.
-- Dock user management uses the same compact `ol-mount-row` / `ol-mount-form` shape as mounts and calls OpenList-compatible `/api/admin/user/*` routes. The default admin user is synchronized from the current SiYuan account nickname/name via `/api/system/getConf`; disabled guest is retained for OpenList compatibility. User CRUD fields are normalized in `src/kernel/internal/model/user.js`. Do not assume permissions are fully enforced yet; wire future FS/task/share/protocol permission batches against OpenList `model.User` and `server/common/check.go`.
-
-Driver status:
-
-- Storage mounts now dispatch by longest `mount_path`.
-- `OpenList`, `AListV3`/`AList V3`, `WebDav`, `S3`/`Doge`, `115 Cloud`, `Onedrive`/`OneDrive`, `123Pan`/`123`, `BaiduNetdisk`, and `GitHub Releases` have first runtime adapters through SiYuan `/api/network/forwardProxy`; Baidu proxy fallback is served by the plugin's own `/d`/`/p` routes so standard media headers are preserved.
-- Other OpenList driver names are exposed as metadata/config-only placeholders in `src/kernel/internal/driver/info.js`; continue porting real behavior from `docs/OpenList-main/drivers/*`.
-- Common driver fields have been copied first for mount testing: `115 Cloud`, `115 Open`, `123Pan`, `123 Open`, `189Cloud`, `Aliyundrive`, `AliyundriveOpen`, `AliyundriveShare`, `BaiduNetdisk`, `Onedrive`, `OnedriveAPP`, `GoogleDrive`, and `GooglePhoto`. `115 Cloud` now has initial cookie/QR-token login, list/get/read/link, mkdir/move/copy/remove/rename, storage details, `LimitRate -> WaitLimit`, and `m115` download URL codec copied/adapted from `docs/OpenList-main/drivers/115/*` plus OpenList's `github.com/SheltonZhu/115driver` dependency; Dock keeps OpenList's `cookie`/`qrcode_token` conditional-login schema while showing those 115 fields in the primary form with i18n help/options. 115 upload/offline download remain explicit placeholders because upstream depends on ECDH rapid-upload and OSS multipart behavior. `Onedrive` now has initial list/get/read/mkdir/remove/rename/small-put behavior copied from `docs/OpenList-main/drivers/onedrive/*`; `123Pan` has initial signed request/login/list/get/read/mkdir/remove/rename behavior copied from `docs/OpenList-main/drivers/123/*`, including final redirect URL resolution for playback. `GitHub Releases` now ports OpenList `drivers/github_releases` `repo_structure`, latest/all-version release listing, README/LICENSE exposure, source archive links, `gh_proxy`, and read-only `List/Get/Link` behavior; upstream management/upload methods remain `NotImplement`. Playback rule: `/api/fs/get.raw_url` follows OpenList's generic format: proxied storages return `/p/<path>`, non-proxied storages return object or `Link()` URLs, and companion player plugins consume this through the OpenList-compatible HTTP API. `BaiduNetdisk` has initial list/get/read/mkdir/remove/rename behavior copied from `docs/OpenList-main/drivers/baidu_netdisk/*`; its driver config keeps OpenList `PreferProxy: true`, so mounts default to `web_proxy` and `/api/fs/get.raw_url` becomes `/p/<path>`. Baidu `Link()` mirrors official `filemetas`/`dlink`/`access_token`, `crack` `api/filemetas`, and `crack_video` `api/mediainfo type=VideoURL` branches from OpenList, with short-lived list/resolved-file/link caches to avoid repeating deep path and dlink resolution for every player Range request. `/d`/`/p` route driver read results through `internal/model.Link`-style data and `server/common/proxy.js`, matching OpenList's `fs.Link -> common.Proxy` boundary before handing streamable URLs to SiYuan `body.proxy`. Upload is still pending. Reference files are under `docs/OpenList-main/drivers/*/meta.go`.
-- Streaming note: OpenList `common.Proxy` is true Go streaming. With the local SiYuan kernel `body.proxy` response type, `/d`/`/p` use the OpenList-like transparent proxy path and forward the player Range header through the generic common proxy layer. Do not restore custom bounded Range playback patches or per-driver media proxy hacks; keep normal playback on the `fs.Link -> common.Proxy -> body.proxy` path.
-- Driver-save note: migrated drivers that update addition fields must persist through the runtime `saveDriverStorage` callback, mirroring OpenList `internal/op/storage.go` `MustSaveDriverStorage -> saveDriverStorage` (`driver.GetAddition()` marshaled back to `storage.Addition`). This currently covers OpenList/AListV3 login token saves and OneDrive/Baidu token refresh saves; do not add one-off per-driver persistence paths.
-- Keep the long-term rule explicit: align the architecture with OpenList and copy/adapt OpenList source as directly as the SiYuan kernel JS runtime allows, instead of redesigning behavior from scratch.
-
-## Current Kernel API Surface
-
-See `docs/kernel-plugin-notes.md` for the current route surface. The Dock route tab reads `/siyuan-cloud/status`, so keep that status payload current.
-
-Kernel data is stored with `siyuan.storage` in split files under `/storage/petal/siyuan-cloud`: syncable config in `config.json`, runtime state in `runtime.json`, and search nodes in `search-index.json`. Old installs may still have `siyuan-cloud/state.json`; load must migrate it into the split files instead of creating another nested directory.
-
-Config import/export routes:
-
-- `GET /api/admin/config/export`
-- `POST /api/admin/config/import`
-
-These routes export/import settings, users, storages, metas, and shares for quick mount testing.
-
-## Porting Order
-
-1. Maintain OpenList-compatible routing and response shapes.
-2. Keep splitting `src/kernel/index.js` into OpenList-like modules.
-3. Fill virtual FS behavior first because it is deterministic and portable.
-4. Add SiYuan-backed adapters only after matching the official SiYuan API format.
-5. Use structured placeholders for archive, offline download, S3, WebDAV lock, and other blocked behavior.
-6. Add smoke tests after each route family stabilizes.
-7. Update plan/docs/Dock progress before finishing a turn.
-8. For integrations with media players, readers, image-hosting tools, AI, automation, or other plugins, preserve the documented companion contract: OpenList-compatible HTTP APIs, `/p` and `/d` links, `data-href`, and `siyuan://plugins/siyuan-cloud/open?...`; do not hardcode another plugin's private frontend API.
