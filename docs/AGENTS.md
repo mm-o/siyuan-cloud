@@ -34,7 +34,7 @@
 - Vue controller (Tab / Dock / TopBar registration & `window._siyuan_cloud`): `src/App.vue`
 - Dock panel (Files tree, Mounts, Users, Tools [Preview Modules / Index / Config / External Previews], Status/About): `src/components/Dock.vue` + `src/utils/dock.ts`
 - Main read-only file browser custom tab (singleton, list + image masonry, search, drag-to-doc): `src/components/FileTab.vue`
-- Preview module tab: `src/components/PreviewTab.vue` + `src/utils/preview_modules.ts` *(scheduled for redesign)*
+- Unified 3-tier preview tab (Tier 1 companion 思播/思阅 & Viewer.js -> Tier 2 zero-dependency native text/PDF/media/archive Range browser -> Tier 3 single downloadable `Flyfish File Viewer` module with inline install & uninstall): `src/components/PreviewTab.vue` + `src/utils/preview_modules.ts`
 - Dynamic file list custom block (`;;;siyuan-cloud/file-list`) & slash picker: `src/utils/file_block.ts`
 - Shared read-only file actions & UI helpers: `src/utils/file_actions.ts`, `src/utils/file_ui.ts`
 - OpenList frontend read-only API/request adapters: `src/utils/api.ts`, `src/utils/request.ts`, `src/utils/handle_resp.ts`, `src/utils/status.ts`

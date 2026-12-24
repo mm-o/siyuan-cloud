@@ -1,4 +1,4 @@
-import { Dialog, showMessage } from 'siyuan'
+import { showMessage } from 'siyuan'
 import {
   openListAbsoluteUrl,
   siyuanWorkspacePublicUrl,
@@ -140,53 +140,6 @@ export function openListReaderHref(name: string, path: string, isDir = false) {
   return base ? openListPluginOpenUrl(base) : undefined
 }
 
-export function requireModule(id: string) {
-  try {
-    const req = (window as any).require || (globalThis as any).require || Function('return typeof require === "function" ? require : null')()
-    return typeof req === 'function' ? req(id) : null
-  } catch {
-    return null
-  }
-}
-
-export async function selectSavePath(filename?: string, labels: {
-  cancel?: string
-  confirm?: string
-  title?: string
-} = {}) {
-  const electron = requireModule('electron') || requireModule('@electron/remote')
-  const ipcRenderer = electron?.ipcRenderer
-  const path = requireModule('path')
-  const os = requireModule('os')
-  const defaultPath = path?.join && os?.homedir
-    ? path.join(os.homedir(), 'Downloads', filename || 'download')
-    : filename || 'download'
-  if (ipcRenderer?.invoke) {
-    const result = await ipcRenderer.invoke('siyuan-get', {
-      cmd: 'showSaveDialog',
-      defaultPath,
-      title: labels.title || 'Save as',
-    })
-    return result?.canceled ? '' : String(result?.filePath || '')
-  }
-  const dialog = electron?.dialog || electron?.remote?.dialog
-  if (dialog) {
-    if (typeof dialog.showSaveDialogSync === 'function')
-      return String(dialog.showSaveDialogSync({ defaultPath }) || '')
-    if (typeof dialog.showSaveDialog === 'function') {
-      const result = await dialog.showSaveDialog({ defaultPath })
-      return result?.canceled ? '' : String(result?.filePath || '')
-    }
-  }
-  return await promptText({
-    cancelText: labels.cancel || 'Cancel',
-    confirmText: labels.confirm || 'Download',
-    placeholder: defaultPath,
-    title: labels.title || 'Save as',
-    value: defaultPath,
-  })
-}
-
 export function resolveMediaPreviewUrl(path: string) {
   return mediaProtocolUrl(path)
 }
@@ -210,46 +163,8 @@ async function tryOpenMedia(name: string, url: string) {
   return true
 }
 
-export async function openMediaPreview(name: string, url: string) {
-  const href = normalizeResourceUrl(url)
-  return await tryOpenMedia(name, href)
-}
-
 export async function openOpenListMediaPreview(name: string, path: string) {
   return await tryOpenMedia(name, resolveMediaPreviewUrl(path))
-}
-
-export function promptText(options: {
-  title: string
-  value?: string
-  placeholder?: string
-  cancelText: string
-  confirmText: string
-}) {
-  return new Promise<string | null>((resolve) => {
-    const dialog = new Dialog({
-      title: options.title,
-      width: '520px',
-      content: `<div class="b3-dialog__content">
-  <input class="b3-text-field fn__block" id="siyuanCloudPromptInput" spellcheck="false" placeholder="${escapeHtml(options.placeholder || '')}" value="${escapeHtml(options.value || '')}">
-</div>
-<div class="b3-dialog__action">
-  <button class="b3-button b3-button--cancel" id="siyuanCloudPromptCancel">${escapeHtml(options.cancelText)}</button><div class="fn__space"></div>
-  <button class="b3-button b3-button--text" id="siyuanCloudPromptConfirm">${escapeHtml(options.confirmText)}</button>
-</div>`,
-    })
-    const input = dialog.element.querySelector('#siyuanCloudPromptInput') as HTMLInputElement | null
-    const cancel = dialog.element.querySelector('#siyuanCloudPromptCancel') as HTMLButtonElement | null
-    const ok = dialog.element.querySelector('#siyuanCloudPromptConfirm') as HTMLButtonElement | null
-    const finish = (result: string | null) => {
-      dialog.destroy()
-      resolve(result)
-    }
-    cancel?.addEventListener('click', () => finish(null))
-    ok?.addEventListener('click', () => finish(input?.value ?? ''))
-    if (input)
-      dialog.bindInput(input, () => finish(input.value))
-  })
 }
 
 const viewerScriptId = 'protyleViewerScript'

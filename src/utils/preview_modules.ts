@@ -1,253 +1,225 @@
 import { putSiyuanFile, type OpenListResp } from './request.ts'
 
-export interface PreviewModule {
-  adapter: 'open-file-viewer' | 'file-viewer'
-  key: string
-  name: string
-  version: string
-  categories: PreviewModuleCategory[]
-  assets: PreviewModuleAsset[]
-}
+export type NativePreviewMode = 'text' | 'pdf' | 'video' | 'audio' | 'archive'
+export type PreviewProviderKey = 'builtin' | 'file-viewer'
 
-export interface PreviewModuleCategory {
-  key: string
-  group?: string
-  name: string
-  desc: string
-  icon: string
+export interface PreviewRendererDef {
+  id: string
+  icon?: string
+  labelKey?: string
   exts: string[]
-  plugins: string[]
-  defaultEnabled?: boolean
 }
 
-export interface PreviewModuleAsset {
-  content?: string
-  source?: string
-  target: string
+export interface PreviewModuleManifest {
+  key: string
+  version: string
+  installedAt: string
+  source: string
+  renderers?: Array<{ id: string, exts: string[] }>
+  exts?: string[]
+}
+
+export interface PreviewModuleStatus {
+  key: string
+  name: string
+  packageName: string
+  installed: boolean
+  installing: boolean
+  version: string
+  source: string
+  renderers: Array<{ id: string, exts: string[] }>
+  exts: string[]
 }
 
 const PREVIEW_MODULE_BASE = 'preview-modules'
 const PREVIEW_MODULE_DIR = `/data/public/${PREVIEW_MODULE_BASE}`
 const PREVIEW_MODULE_PUBLIC_BASE = `/public/${PREVIEW_MODULE_BASE}`
-const PREVIEW_MODULE_SETTINGS_KEY = 'siyuan-cloud-preview-module-categories'
-type PreviewModuleCategoryDef = [string, string, string, string, string[], string, boolean?, string?]
+const RENDERER_STATE_KEY = 'siyuan-cloud-preview-disabled-renderers'
+const MANIFEST_FILE = 'manifest.json'
+const ENTRY_FILE = 'file-viewer.js'
+const PRESET_BUNDLE_FILE = 'file-viewer-preset-all.bundle.js'
+const WEB_BUNDLE_FILE = 'file-viewer-web.bundle.js'
+const FALLBACK_VERSION = '3.4.3'
 
-const makeCategories = (defs: PreviewModuleCategoryDef[]) =>
-  defs.map(([key, name, desc, icon, plugins, exts, defaultEnabled, group]) => ({ key, group, name, desc, icon, plugins, exts: exts.split(' '), defaultEnabled }))
+const MODULE_KEY = 'file-viewer'
+const MODULE_NAME = 'Flyfish File Viewer'
+const MODULE_PACKAGE = '@file-viewer/web'
+const MODULE_ASSETS = [ENTRY_FILE, PRESET_BUNDLE_FILE, WEB_BUNDLE_FILE, MANIFEST_FILE]
 
-const openFileViewerCategoryDefs: PreviewModuleCategoryDef[] = [
-  ['pdf-office', 'PDF / Office', 'PDF, Office, OFD, eBook, XPS', '#iconOpenListFileTextLine', ['officePlugin', 'pdfPlugin', 'epubPlugin', 'xpsPlugin', 'ofdPlugin'], 'pdf doc docx docm dot dotx dotm rtf odt fodt wps xls xlsx xlsm xlsb xlt xltx xltm ods fods numbers et csv tsv ppt pptx pptm pps ppsx ppsm potx potm odp fodp key dps epub xps oxps ofd'],
-  ['image-media', 'Image / Media', 'Images, audio, video', '#iconOpenListImageLine', ['imagePlugin', 'videoPlugin', 'audioPlugin'], 'jpg jpeg jfif pjpe pjpeg png gif webp avif jxl svg bmp ico cur tif tiff apng heic heif mp4 mpg mpeg mpe mpv webm ogv mov m4v avi mkv flv wmv 3gp 3g2 m2ts m3u8 mp3 wav aif aiff aifc ogg oga aac m4a flac opus weba amr mid midi caf au snd wma'],
-  ['text-code', 'Text / Code', 'Text, Markdown, source code', '#iconOpenListCode2', ['textPlugin'], 'txt log env gitignore dockerignore npmrc yarnrc pnpmrc editorconfig browserslistrc prettierrc eslintrc stylelintrc conf config properties lock json jsonc json5 ipynb jsonl ndjson xml yaml yml csv tsv md markdown mmd mermaid toml ini proto tf tfvars hcl tex latex bib gv http css scss less js mjs cjs ts tsx jsx html htm vue py java go rs rb swift kt kts scala lua r dart svelte astro elm ex exs clj cljs erl hrl fs fsx hs lhs php c cpp h hpp cs sql sh bash zsh fish ps1 bat cmd dockerfile nginxconf gradle graphql gql pem crt cer ics vcf diff patch sy', true],
-  ['engineering', 'Engineering', 'CAD, 3D, GIS, diagrams', '#iconOpenListDraftingCompass', ['cadPlugin', 'model3dPlugin', 'gisPlugin', 'drawingPlugin'], 'dxf dwg dwf step stp iges igs ifc sat sab x_t x_b 3dm skp sldprt sldasm gds gdsii oas oasis gltf glb obj stl fbx dae ply 3mf 3ds usd usda usdc usdz wrl vrml geojson topojson kml kmz gpx shp drawio dio excalidraw tldraw'],
-  ['archive-email', 'Archive / Email', 'Archives and mail', '#iconOpenListArchive', ['archivePlugin', 'emailPlugin'], 'zip rar 7z tar gz tgz bz2 xz eml msg mbox'],
-  ['assets-data', 'Assets / Data', 'Design assets and data files', '#iconOpenListDatabaseLine', ['assetPlugin'], 'ttf otf woff woff2 eot psd psb ai eps ps webarchive sqlite sqlite3 db wasm parquet avro'],
-]
-const fileViewerCategoryDefs: PreviewModuleCategoryDef[] = [
-  ['file-viewer-documents', 'Documents', 'PDF, OFD, Typst', '#iconOpenListFileTextLine', [], 'pdf ofd typ typst', true],
-  ['file-viewer-office', 'Office', 'Word, Excel, PowerPoint, OpenDocument', '#iconOpenListFileSpreadsheet', [], 'docx docm dotx dotm doc dot ppt pptx pptm potx potm ppsx ppsm rtf odt odp xlsx xltx xlsm xlsb xls xlt xltm csv tsv ods fods numbers', true],
-  ['file-viewer-engineering', 'Drawings / Models', 'CAD, 3D, GIS', '#iconOpenListDraftingCompass', [], 'dxf dwg dwf dwfx xps glb gltf obj stl ply fbx dae 3ds 3mf amf usd usda usdc usdz kmz step stp iges igs ifc 3dm brep pcd wrl vrml xyz vtk vtp geojson kml gpx shp'],
-  ['file-viewer-diagrams', 'Diagrams / Mind Maps', 'XMind, Mermaid, PlantUML, draw.io', '#iconOpenListGitBranch', [], 'xmind excalidraw drawio dio mermaid mmd plantuml puml'],
-  ['file-viewer-ebooks', 'eBooks', 'EPUB, UMD', '#iconOpenListBookOpen', [], 'epub umd'],
-  ['file-viewer-archives', 'Archives', 'ZIP, 7Z, RAR, TAR, ISO, APK, CBZ, CBR', '#iconOpenListArchive', [], 'zip zipx 7z rar tar gz gzip tgz bz2 bzip2 tbz tbz2 xz txz lzma zst tzst cab ar cpio iso xar lha lzh jar war ear apk cbz cbr'],
-  ['file-viewer-email-eda', 'Email / EDA', 'EML, MSG, MBOX, OrCAD, GDS, OASIS', '#iconOpenListMail', [], 'eml msg mbox olb dra gds oas oasis'],
-  ['file-viewer-text-code', 'Text / Code', 'Markdown, JSON, source code, patch, Git bundle', '#iconOpenListCode2', [], 'md markdown txt json js mjs cjs css java py html htm jsx ts tsx xml log vue yaml yml ini sh bash sql go rs php c cpp cc h hpp cs diff patch bundle bdl jsonc json5 ipynb toml proto hcl tex gv http react rb swift kt'],
-  ['file-viewer-media-assets', 'Media / Assets', 'Images, audio, video, fonts, PSD, SQLite, WASM', '#iconOpenListImageLine', [], 'gif jpg jpeg bmp tiff tif png svg webp avif ico heic heif jxl mp4 webm m3u8 mp3 mpeg wav ogg oga opus m4a aac flac weba midi mid ttf otf woff woff2 psd ai eps sqlite wasm parquet avro webarchive'],
-]
-const openFileViewerCategories = makeCategories(openFileViewerCategoryDefs)
-const fileViewerCategories = makeCategories(fileViewerCategoryDefs)
+// 思阅(pdf/epub)、思播(media)、思源(image/text) 已原生处理的格式，在下载的扩展引擎中默认停用
+export const DEFAULT_DISABLED_EXTENSION_RENDERERS = new Set([
+  'file-viewer-renderer-pdf',
+  'file-viewer-renderer-epub',
+  'file-viewer-renderer-media',
+  'file-viewer-renderer-image',
+  'file-viewer-renderer-text',
+])
 
-export const PREVIEW_MODULES: PreviewModule[] = [
+export const BUILTIN_PREVIEW_RENDERERS: PreviewRendererDef[] = [
   {
-    adapter: 'open-file-viewer',
-    key: 'open-file-viewer',
-    name: 'Open File Viewer',
-    version: '0.1.32',
-    categories: openFileViewerCategories,
-    assets: [
-      { source: 'https://cdn.jsdelivr.net/npm/@open-file-viewer/core@0.1.32/+esm', target: 'open-file-viewer.js' },
-      { source: 'https://cdn.jsdelivr.net/npm/@open-file-viewer/core@0.1.32/dist/style.css', target: 'open-file-viewer.css' },
-    ],
+    id: 'text',
+    icon: '#iconOpenListCode2',
+    labelKey: 'previewBuiltinText',
+    exts: 'txt log md markdown json jsonc json5 yaml yml xml toml ini conf config env csv tsv js mjs cjs ts tsx jsx html htm css scss less vue py java go rs rb php c cpp cc h hpp cs sql sh bash zsh ps1 bat cmd diff patch sy'.split(' '),
   },
   {
-    adapter: 'file-viewer',
-    key: 'file-viewer-office',
-    name: 'Flyfish File Viewer',
-    version: '2.2.4',
-    categories: fileViewerCategories,
-    assets: [
-      {
-        target: 'file-viewer.js',
-        content: `const VERSION = '2.2.4'
-const ASSET_BASE = \`https://unpkg.com/@file-viewer/web@\${VERSION}/viewer/\`
-let web
-let preset
-
-async function loadWeb() {
-  if (!web) {
-    preset = await import('./file-viewer-preset-all.bundle.js')
-    web = await import('./file-viewer-web.bundle.js')
-  }
-  return web
-}
-
-export async function createViewer(options) {
-  const { mountViewer } = await loadWeb()
-  const controller = mountViewer(options.container, {
-    filename: options.fileName,
-    name: options.fileName,
-    options: preset.mergeFullAssetOptions({
-      locale: options.locale,
-      theme: options.theme,
-    }, ASSET_BASE),
-    url: options.file,
-  })
-  return { destroy: () => controller?.destroy?.() }
-}
-`,
-      },
-      { source: 'https://esm.sh/@file-viewer/preset-all@2.2.4/es2022/preset-all.bundle.mjs', target: 'file-viewer-preset-all.bundle.js' },
-      { source: 'https://esm.sh/@file-viewer/web@2.2.4/es2022/web.bundle.mjs', target: 'file-viewer-web.bundle.js' },
-    ],
+    id: 'pdf',
+    icon: '#iconOpenListFileTextLine',
+    labelKey: 'previewBuiltinPdf',
+    exts: ['pdf'],
+  },
+  {
+    id: 'video',
+    icon: '#iconOpenListPlayLine',
+    labelKey: 'previewBuiltinVideo',
+    exts: 'mp4 webm m4v mov ogv m3u8'.split(' '),
+  },
+  {
+    id: 'audio',
+    icon: '#iconOpenListPlayLine',
+    labelKey: 'previewBuiltinAudio',
+    exts: 'mp3 wav ogg oga m4a aac flac opus weba'.split(' '),
+  },
+  {
+    id: 'archive',
+    icon: '#iconOpenListArchive',
+    labelKey: 'previewBuiltinArchive',
+    exts: ['zip', 'tar', 'tgz'],
   },
 ]
-const DEFAULT_ENABLED_CATEGORY_KEYS = Object.fromEntries(PREVIEW_MODULES.map(module => [
-  module.key,
-  module.categories.filter(category => category.defaultEnabled).map(category => category.key),
-])) as Record<string, string[]>
 
-function previewModuleSettings() {
+const BUILTIN_EXT_MAP = Object.fromEntries(
+  BUILTIN_PREVIEW_RENDERERS.map(item => [item.id, new Set(item.exts)]),
+) as Record<NativePreviewMode, Set<string>>
+
+let cachedStatus: PreviewModuleStatus | null = null
+
+export function invalidatePreviewModuleCache() {
+  cachedStatus = null
+}
+
+function rendererKey(provider: PreviewProviderKey, rendererId: string) {
+  return `${provider}:${rendererId}`
+}
+
+function readPreviewRendererOverrides(): Record<string, boolean> {
   if (typeof localStorage === 'undefined')
-    return null
-  const raw = localStorage.getItem(PREVIEW_MODULE_SETTINGS_KEY)
-  if (!raw)
-    return null
+    return {}
   try {
-    return JSON.parse(raw) || {}
+    const raw = JSON.parse(localStorage.getItem(RENDERER_STATE_KEY) || '{}')
+    if (Array.isArray(raw))
+      return Object.fromEntries(raw.map(item => [String(item), false]))
+    if (raw && typeof raw === 'object') {
+      const result: Record<string, boolean> = {}
+      for (const [k, v] of Object.entries(raw)) {
+        if (typeof v === 'boolean')
+          result[k] = v
+      }
+      return result
+    }
+    return {}
   } catch {
-    return null
+    return {}
   }
 }
 
-function previewModuleByKey(moduleKey: string) {
-  return PREVIEW_MODULES.find(module => module.key === moduleKey) || null
+export function isPreviewRendererDefaultEnabled(provider: PreviewProviderKey, rendererId: string) {
+  return provider === 'file-viewer' ? !DEFAULT_DISABLED_EXTENSION_RENDERERS.has(rendererId) : true
 }
 
-function previewModuleCategories(moduleKey: string) {
-  return previewModuleByKey(moduleKey)?.categories || []
+export function isPreviewRendererEnabled(provider: PreviewProviderKey, rendererId: string) {
+  const overrides = readPreviewRendererOverrides()
+  const key = rendererKey(provider, rendererId)
+  if (Object.prototype.hasOwnProperty.call(overrides, key))
+    return overrides[key]
+  return isPreviewRendererDefaultEnabled(provider, rendererId)
 }
 
-export function previewModuleEnabledCategoryKeys(moduleKey: string) {
-  const validCategories = previewModuleCategories(moduleKey)
-  const sanitize = (keys: unknown) => Array.isArray(keys) ? keys.filter(key => validCategories.some(category => category.key === key)) : []
-  const settings = previewModuleSettings()
-  if (!settings)
-    return DEFAULT_ENABLED_CATEGORY_KEYS[moduleKey] || []
-  return sanitize(settings[moduleKey])
+export function setPreviewRendererEnabled(provider: PreviewProviderKey, rendererId: string, enabled: boolean) {
+  if (typeof localStorage === 'undefined')
+    return
+  const overrides = readPreviewRendererOverrides()
+  const key = rendererKey(provider, rendererId)
+  if (enabled === isPreviewRendererDefaultEnabled(provider, rendererId))
+    delete overrides[key]
+  else
+    overrides[key] = enabled
+  localStorage.setItem(RENDERER_STATE_KEY, JSON.stringify(overrides))
 }
 
-export function setPreviewModuleEnabledCategoryKeys(moduleKey: string, keys: string[]) {
-  if (typeof localStorage !== 'undefined') {
-    const saved = previewModuleSettings() || {}
-    localStorage.setItem(PREVIEW_MODULE_SETTINGS_KEY, JSON.stringify({
-      ...DEFAULT_ENABLED_CATEGORY_KEYS,
-      ...saved,
-      [moduleKey]: [...new Set(keys)].filter(key => previewModuleCategories(moduleKey).some(category => category.key === key)),
-    }))
-  }
+export function togglePreviewRenderer(provider: PreviewProviderKey, rendererId: string) {
+  const next = !isPreviewRendererEnabled(provider, rendererId)
+  setPreviewRendererEnabled(provider, rendererId, next)
+  return next
 }
 
-function previewModuleEnabledCategories(moduleKey: string) {
-  const keys = new Set(previewModuleEnabledCategoryKeys(moduleKey))
-  return previewModuleCategories(moduleKey).filter(category => keys.has(category.key))
+export function previewModuleExt(name: string) {
+  const clean = String(name || '').split(/[?#]/, 1)[0].toLowerCase()
+  if (clean.endsWith('.tar.gz'))
+    return 'tgz'
+  const base = clean.split('/').pop() || clean
+  const dot = base.lastIndexOf('.')
+  return dot >= 0 ? base.slice(dot + 1) : ''
 }
 
-function previewModuleCategoryForName(name: string, categories: PreviewModuleCategory[]) {
+export function nativePreviewModeForName(name: string, kind = ''): NativePreviewMode | null {
   const ext = previewModuleExt(name)
-  return categories.find(category => category.exts.includes(ext)) || null
-}
-
-export function previewModuleForName(name: string) {
-  return previewModulesForName(name)[0] || null
-}
-
-export function previewModuleForFile(name: string, kind = '') {
-  return previewModuleCandidates(name, kind)[0] || null
-}
-
-function previewModulesForName(name: string) {
-  return PREVIEW_MODULES.filter((module) => {
-    const category = previewModuleCategoryForName(name, module.categories)
-    return !!category && previewModuleEnabledCategoryKeys(module.key).includes(category.key)
-  })
-}
-
-function previewModuleCandidates(name: string, kind = '') {
-  const modules = previewModulesForName(name)
-  return modules.length || kind !== 'text' || !previewModuleEnabledCategoryKeys('open-file-viewer').includes('text-code')
-    ? modules
-    : PREVIEW_MODULES.filter(module => module.key === 'open-file-viewer')
-}
-
-export async function previewModuleForFileReady(name: string, kind = '') {
-  for (const module of previewModuleCandidates(name, kind)) {
-    if (await previewModuleInstalled(module))
-      return module
-  }
+  if (BUILTIN_EXT_MAP.archive.has(ext))
+    return 'archive'
+  if (BUILTIN_EXT_MAP.pdf.has(ext))
+    return 'pdf'
+  if (kind === 'video' || BUILTIN_EXT_MAP.video.has(ext))
+    return 'video'
+  if (kind === 'audio' || BUILTIN_EXT_MAP.audio.has(ext))
+    return 'audio'
+  if (kind === 'text' || BUILTIN_EXT_MAP.text.has(ext))
+    return 'text'
   return null
 }
 
-export function previewModulePluginNames(name: string, moduleKey: string) {
-  return [...new Set(previewModuleEnabledCategories(moduleKey)
-    .filter(category => previewModuleCategoryForName(name, [category]))
-    .flatMap(category => category.plugins))]
+export function activeNativePreviewMode(name: string, kind = ''): NativePreviewMode | null {
+  const mode = nativePreviewModeForName(name, kind)
+  return mode && isPreviewRendererEnabled('builtin', mode) ? mode : null
 }
 
-function previewModuleExt(name: string) {
-  const clean = String(name || '').split(/[?#]/, 1)[0].split('/').pop() || ''
-  return clean.includes('.') ? clean.split('.').pop()?.toLowerCase() || '' : ''
+export function resolveExtensionPreviewState(
+  name: string,
+  status: PreviewModuleStatus,
+): 'not-installed' | 'ready' | 'disabled' {
+  if (!status.installed)
+    return 'not-installed'
+  const ext = previewModuleExt(name)
+  if (!ext || !status.renderers.length)
+    return 'ready'
+  const matched = status.renderers.filter(renderer => renderer.exts.includes(ext))
+  if (!matched.length)
+    return 'ready'
+  return matched.some(renderer => isPreviewRendererEnabled('file-viewer', renderer.id)) ? 'ready' : 'disabled'
 }
 
-export function previewModuleEntryAsset(module: PreviewModule) {
-  return previewModuleAsset(module, '.js')
+export function previewModuleAssetInstallPath(target: string) {
+  return `${PREVIEW_MODULE_DIR}/${target}`
 }
 
-export function previewModuleStyleAsset(module: PreviewModule) {
-  return previewModuleAsset(module, '.css')
+export function previewModulePublicUrl(target = ENTRY_FILE) {
+  return `${PREVIEW_MODULE_PUBLIC_BASE}/${target}`
 }
 
-function previewModuleAsset(module: PreviewModule, suffix: string) {
-  return module.assets.find(asset => asset.target.endsWith(suffix)) || null
+export function emptyPreviewModuleStatus(): PreviewModuleStatus {
+  return {
+    key: MODULE_KEY,
+    name: MODULE_NAME,
+    packageName: MODULE_PACKAGE,
+    installed: false,
+    installing: false,
+    version: '',
+    source: 'jsDelivr / npm',
+    renderers: [],
+    exts: [],
+  }
 }
 
-export function previewModuleAssetInstallPath(asset: PreviewModuleAsset) {
-  return `${PREVIEW_MODULE_DIR}/${asset.target}`
-}
-
-export function previewModuleAssetPublicUrl(asset: PreviewModuleAsset) {
-  return `${PREVIEW_MODULE_PUBLIC_BASE}/${asset.target}`
-}
-
-export function previewModulePublicUrl(module: PreviewModule) {
-  const entry = previewModuleEntryAsset(module) || module.assets[0]
-  return entry ? previewModuleAssetPublicUrl(entry) : ''
-}
-
-async function previewModuleInstalled(module: PreviewModule) {
-  const assets = await previewModuleInstalledAssets()
-  return previewModuleInstalledWithAssets(module, assets)
-}
-
-export async function previewModuleInstalledMap() {
-  const assets = await previewModuleInstalledAssets()
-  return Object.fromEntries(PREVIEW_MODULES.map(module => [module.key, previewModuleInstalledWithAssets(module, assets)])) as Record<string, boolean>
-}
-
-function previewModuleInstalledWithAssets(module: PreviewModule, assets: Set<string> | null) {
-  return !!assets && module.assets.every(asset => assets.has(asset.target))
-}
-
-async function previewModuleInstalledAssets() {
+async function readInstalledFiles(): Promise<Set<string> | null> {
   const response = await fetch('/api/file/readDir', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -258,43 +230,113 @@ async function previewModuleInstalledAssets() {
   const payload = await response.json().catch(() => null)
   if (payload?.code !== 0 || !Array.isArray(payload?.data))
     return null
-  return new Set<string>(payload.data
-    .filter((item: any) => item?.name)
-    .map((item: any) => String(item.name)))
+  return new Set<string>(payload.data.filter((item: any) => item?.name).map((item: any) => String(item.name)))
 }
 
-export async function installPreviewModule(module: PreviewModule): Promise<OpenListResp> {
+async function readManifest(): Promise<PreviewModuleManifest | null> {
+  const response = await fetch('/api/file/getFile', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path: previewModuleAssetInstallPath(MANIFEST_FILE) }),
+  }).catch(() => null)
+  if (!response?.ok)
+    return null
   try {
-    for (const asset of module.assets)
-      await installPreviewModuleAsset(asset)
-    return { code: 200, message: 'success', data: { url: previewModulePublicUrl(module) } }
-  } catch (error) {
-    return { code: -1, message: error instanceof Error ? error.message : String(error), data: null }
+    const data = await response.json()
+    return data && typeof data === 'object' && data.version ? data as PreviewModuleManifest : null
+  } catch {
+    return null
   }
 }
 
-async function installPreviewModuleAsset(asset: PreviewModuleAsset) {
-  const file = asset.content
-    ? new Blob([asset.content], { type: 'text/javascript;charset=utf-8' })
-    : await previewModuleAssetBlob(asset)
-  const { response, payload } = await putSiyuanFile(
-    previewModuleAssetInstallPath(asset),
-    file,
-    asset.target,
-  )
-  if (!response.ok || payload?.code !== 0)
-    throw new Error(payload?.msg || payload?.message || `${asset.target}: HTTP ${response.status}`)
+export async function getPreviewModuleStatus(force = false): Promise<PreviewModuleStatus> {
+  if (!force && cachedStatus)
+    return cachedStatus
+  const base = emptyPreviewModuleStatus()
+  const files = await readInstalledFiles()
+  const coreReady = !!files && [ENTRY_FILE, PRESET_BUNDLE_FILE, WEB_BUNDLE_FILE].every(name => files.has(name))
+  if (!coreReady) {
+    cachedStatus = base
+    return base
+  }
+  const manifest = await readManifest()
+  cachedStatus = {
+    ...base,
+    installed: true,
+    version: manifest?.version || FALLBACK_VERSION,
+    source: manifest?.source || base.source,
+    renderers: Array.isArray(manifest?.renderers) ? manifest.renderers : [],
+    exts: Array.isArray(manifest?.exts) ? manifest.exts : [],
+  }
+  return cachedStatus
 }
 
-async function previewModuleAssetBlob(asset: PreviewModuleAsset) {
-  if (!asset.source)
-    throw new Error(`${asset.target}: missing source`)
-  const response = await fetch(asset.source)
-  if (!response.ok)
-    throw new Error(`${asset.source}: HTTP ${response.status}`)
-  return asset.target.endsWith('.js')
-    ? new Blob([rewritePreviewModuleScript(await response.text())], { type: 'text/javascript;charset=utf-8' })
-    : await response.blob()
+export async function fetchLatestPreviewModuleVersion(): Promise<string> {
+  try {
+    const resp = await fetch(`https://registry.npmjs.org/${MODULE_PACKAGE}/latest`)
+    if (!resp.ok)
+      return FALLBACK_VERSION
+    const data = await resp.json()
+    const version = String(data?.version || '').trim()
+    return /^\d+\.\d+\.\d+/.test(version) ? version : FALLBACK_VERSION
+  } catch {
+    return FALLBACK_VERSION
+  }
+}
+
+function buildEntryScript(version: string) {
+  return `const VERSION = '${version}'
+const ASSET_BASE = \`https://unpkg.com/@file-viewer/web@\${VERSION}/viewer/\`
+let web
+let preset
+
+async function loadWeb() {
+  if (!web) {
+    preset = await import('./${PRESET_BUNDLE_FILE}?v=' + VERSION)
+    web = await import('./${WEB_BUNDLE_FILE}?v=' + VERSION)
+  }
+  return { web, preset }
+}
+
+export async function getSupportedFormats() {
+  const { preset: loaded } = await loadWeb()
+  const list = loaded?.allRenderers?.renderers || []
+  const renderers = []
+  const allExts = new Set()
+  for (const item of list) {
+    const id = String(item?.id || item?.rendererId || '').trim()
+    const exts = new Set()
+    const defs = Array.isArray(item?.definitions) ? item.definitions : [item]
+    for (const def of defs) {
+      const raw = def?.extensions || def?.exts || []
+      for (const ext of Array.isArray(raw) ? raw : []) {
+        const clean = String(ext || '').replace(/^\\./, '').toLowerCase().trim()
+        if (clean) {
+          exts.add(clean)
+          allExts.add(clean)
+        }
+      }
+    }
+    if (id && exts.size)
+      renderers.push({ id, exts: [...exts].sort() })
+  }
+  return { renderers, exts: [...allExts].sort() }
+}
+
+export async function createViewer(options) {
+  const { web: loadedWeb, preset: loadedPreset } = await loadWeb()
+  const controller = loadedWeb.mountViewer(options.container, {
+    filename: options.fileName,
+    name: options.fileName,
+    options: loadedPreset.mergeFullAssetOptions({
+      locale: options.locale,
+      theme: options.theme,
+    }, ASSET_BASE),
+    url: options.file,
+  })
+  return { destroy: () => controller?.destroy?.() }
+}
+`
 }
 
 export function rewritePreviewModuleScript(code: string) {
@@ -302,4 +344,90 @@ export function rewritePreviewModuleScript(code: string) {
     .replace(/(["'])\/npm\//g, '$1https://cdn.jsdelivr.net/npm/')
     .replace(/(["'])\/node\//g, '$1https://esm.sh/node/')
     .replace(/(["'])\/(@file-viewer\/[^"']+)/g, '$1https://esm.sh/$2')
+}
+
+async function putTextAsset(target: string, text: string, type = 'text/javascript;charset=utf-8') {
+  const file = new Blob([text], { type })
+  const { response, payload } = await putSiyuanFile(previewModuleAssetInstallPath(target), file, target)
+  if (!response.ok || payload?.code !== 0)
+    throw new Error(payload?.msg || payload?.message || `${target}: HTTP ${response.status}`)
+}
+
+async function fetchAndPutScript(source: string, target: string) {
+  const response = await fetch(source)
+  if (!response.ok)
+    throw new Error(`${source}: HTTP ${response.status}`)
+  const rewritten = rewritePreviewModuleScript(await response.text())
+  await putTextAsset(target, rewritten)
+}
+
+export async function syncPreviewModuleManifestFormats(
+  status: PreviewModuleStatus,
+  formats: { renderers: Array<{ id: string, exts: string[] }>, exts: string[] },
+) {
+  if (!status.installed || !formats.renderers.length)
+    return
+  const manifest: PreviewModuleManifest = {
+    key: status.key,
+    version: status.version || FALLBACK_VERSION,
+    installedAt: new Date().toISOString(),
+    source: status.source,
+    renderers: formats.renderers,
+    exts: formats.exts,
+  }
+  await putTextAsset(MANIFEST_FILE, JSON.stringify(manifest, null, 2), 'application/json;charset=utf-8').catch(() => null)
+  invalidatePreviewModuleCache()
+}
+
+export async function installPreviewModule(onStage?: (stage: string) => void): Promise<OpenListResp<PreviewModuleStatus>> {
+  try {
+    onStage?.('resolving')
+    const version = await fetchLatestPreviewModuleVersion()
+    onStage?.(`v${version}`)
+    await putTextAsset(ENTRY_FILE, buildEntryScript(version))
+    await fetchAndPutScript(`https://cdn.jsdelivr.net/npm/@file-viewer/preset-all@${version}/+esm`, PRESET_BUNDLE_FILE)
+    await fetchAndPutScript(`https://cdn.jsdelivr.net/npm/@file-viewer/web@${version}/+esm`, WEB_BUNDLE_FILE)
+
+    let formats: { renderers: Array<{ id: string, exts: string[] }>, exts: string[] } = { renderers: [], exts: [] }
+    if (typeof window !== 'undefined') {
+      try {
+        const entry = await import(/* @vite-ignore */ `${previewModulePublicUrl(ENTRY_FILE)}?t=${Date.now()}`)
+        if (typeof entry?.getSupportedFormats === 'function')
+          formats = await entry.getSupportedFormats()
+      } catch {
+        // Manifest still records installed version even if dynamic format introspection is unavailable.
+      }
+    }
+
+    const manifest: PreviewModuleManifest = {
+      key: MODULE_KEY,
+      version,
+      installedAt: new Date().toISOString(),
+      source: `jsDelivr / npm (${MODULE_PACKAGE}@${version})`,
+      renderers: formats.renderers,
+      exts: formats.exts,
+    }
+    await putTextAsset(MANIFEST_FILE, JSON.stringify(manifest, null, 2), 'application/json;charset=utf-8')
+    invalidatePreviewModuleCache()
+    const status = await getPreviewModuleStatus(true)
+    return { code: 200, message: 'success', data: status }
+  } catch (error) {
+    return { code: -1, message: error instanceof Error ? error.message : String(error), data: null as any }
+  }
+}
+
+export async function uninstallPreviewModule(): Promise<OpenListResp> {
+  try {
+    for (const target of MODULE_ASSETS) {
+      await fetch('/api/file/removeFile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: previewModuleAssetInstallPath(target) }),
+      }).catch(() => null)
+    }
+    invalidatePreviewModuleCache()
+    return { code: 200, message: 'success', data: null }
+  } catch (error) {
+    return { code: -1, message: error instanceof Error ? error.message : String(error), data: null }
+  }
 }

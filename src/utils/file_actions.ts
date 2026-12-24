@@ -24,8 +24,6 @@ export interface OpenListFileItem {
   url?: string
 }
 
-type TranslateFallback = (key: string, fallback: string) => string
-
 export const joinOpenListPath = (dir: string, name: string) =>
   normalizeOpenListPath(`${normalizeOpenListPath(dir)}/${String(name || '').replace(/^\/+/, '')}`)
 
@@ -34,11 +32,6 @@ export const parentOpenListPath = (path: string) => {
   if (clean === '/')
     return '/'
   return clean.slice(0, clean.lastIndexOf('/')) || '/'
-}
-
-export const baseOpenListName = (path: string) => {
-  const clean = normalizeOpenListPath(path)
-  return clean === '/' ? '' : clean.split('/').pop() || ''
 }
 
 export const itemOpenListPath = (item: OpenListFileItem, currentPath: string) =>
@@ -52,12 +45,6 @@ export async function copyOpenListItemLink<T extends OpenListFileItem & OpenList
   await navigator.clipboard?.writeText(openListDocumentLink(options))
   showMessage(options.t('linkCopied'), 2000)
 }
-
-export const fallbackTranslator = (t: (key: string) => string): TranslateFallback =>
-  (key, fallback) => {
-    const value = t(key)
-    return value === key ? fallback : value
-  }
 
 const escapeMdText = (value: string) => value.replace(/([\\[\]])/g, '\\$1')
 

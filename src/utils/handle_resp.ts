@@ -18,13 +18,3 @@ export const handleResp = <T>(
     fail?.(message, resp.code)
   }
 }
-
-export const handleRespWithNotifySuccess = <T>(
-  resp: OpenListResp<T>,
-  success?: (data: T) => void,
-  fail?: (message: string, code?: number) => void,
-  auth: boolean = true,
-  notify_error: boolean = true,
-) => {
-  return handleResp(resp, success, fail, auth, notify_error, true)
-}

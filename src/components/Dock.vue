@@ -54,13 +54,48 @@
           </div>
 
           <template v-else-if="activeTool === 'preview-modules'">
-            <div v-for="module in previewModules" :key="module.key" class="ol-mount-form">
-              <DockSectionHeader icon="#iconOpenListPackage" :title="module.name" />
-              <DockRow icon="#iconOpenListPackage" :title="module.name" :desc="previewModuleDescription(module, expandedPreviewModuleKeys.includes(module.key))" :tags="previewModuleTags(module)" :actions="previewModuleActions(module)" :open="() => togglePreviewModuleFeatures(module.key)" />
-              <template v-if="expandedPreviewModuleKeys.includes(module.key)">
-                <DockRow v-for="category in previewModuleFeatureRows(module)" :key="`${module.key}:${category.key}`" class="ol-mount-row--feature" :icon="category.icon" :title="category.name" :desc="category.desc" :tags="previewModuleCategoryTags(category)" :actions="previewModuleCategoryActions(category)" />
-              </template>
-            </div>
+            <DockRow
+              icon="#iconOpenListEye"
+              :title="t('previewNativeTitle')"
+              :desc="t('previewNativeDesc')"
+              :tags="builtinPreviewTags"
+              :actions="builtinPreviewActions"
+              :open="toggleBuiltinPreview"
+            />
+            <template v-if="builtinPreviewOpen">
+              <DockRow
+                v-for="renderer in builtinPreviewRenderers"
+                :key="`builtin:${renderer.id}`"
+                class="ol-mount-row--feature"
+                :icon="renderer.icon"
+                :title="renderer.title"
+                :desc="renderer.desc"
+                :tags="previewRendererTags(renderer.enabled, renderer.count)"
+                :actions="previewRendererActions('builtin', renderer.id, renderer.enabled)"
+                :open="() => togglePreviewRendererRow('builtin', renderer.id)"
+              />
+            </template>
+            <DockRow
+              icon="#iconOpenListPackage"
+              :title="previewModuleStatus.name"
+              :desc="previewModuleDescription"
+              :tags="previewModuleTags"
+              :actions="previewModuleRowActions"
+              :open="previewModuleStatus.installed && extensionPreviewRenderers.length ? togglePreviewModuleFormats : undefined"
+            />
+            <template v-if="previewModuleStatus.installed && previewModuleFormatsOpen && extensionPreviewRenderers.length">
+              <DockRow
+                v-for="renderer in extensionPreviewRenderers"
+                :key="`file-viewer:${renderer.id}`"
+                class="ol-mount-row--feature"
+                :icon="renderer.icon"
+                :title="renderer.title"
+                :desc="renderer.desc"
+                :tags="previewRendererTags(renderer.enabled, renderer.count)"
+                :actions="previewRendererActions('file-viewer', renderer.id, renderer.enabled)"
+                :open="() => togglePreviewRendererRow('file-viewer', renderer.id)"
+              />
+            </template>
           </template>
 
           <div v-else-if="activeTool === 'external-previews'" class="ol-mount-form">
@@ -223,10 +258,6 @@ import {
   openOpenListMediaPreview,
   showErrorMessage,
 } from '@/utils/file_ui'
-import {
-  previewModuleForFile,
-  previewModuleForFileReady,
-} from '@/utils/preview_modules'
 
 interface DockAction {
   key: string
@@ -337,14 +368,12 @@ const DockRow = (props: any, { attrs, slots }: any) => {
 const plugin = usePlugin()
 
 const {
-  cancelUser2fa,
-  closeShareForm,
-  closeUserForm,
+  builtinPreviewRenderers,
+  builtinPreviewTags,
   closeMountForm,
   configText,
   currentTab,
   deleteMount,
-  deleteUser,
   dockCompactViews,
   driverDisplayName,
   driverFields,
@@ -359,6 +388,7 @@ const {
   driverVerifySmsCode,
   driverVerifySmsRequired,
   exportAddition,
+  extensionPreviewRenderers,
   externalPreviews,
   fieldHelp,
   fieldLabel,
@@ -376,13 +406,12 @@ const {
   openEditMount,
   previewModuleActions,
   previewModuleDescription,
-  previewModuleFeatureRows,
-  previewModules,
+  previewModuleStatus,
   previewModuleTags,
+  previewRendererActions,
+  previewRendererTags,
   refreshDriverQrCode,
   submitDriverSmsCode,
-  previewModuleCategoryActions,
-  previewModuleCategoryTags,
   selectedStorageId,
   sectionActions,
   statusDetail,
@@ -398,6 +427,7 @@ const {
   t,
   tabs,
   toggleMount,
+  togglePreviewRendererRow,
   verifyAddition,
   verifyDriver,
   verifyMountPath,
@@ -405,31 +435,53 @@ const {
 } = useDock(plugin)
 
 const activeTool = ref('')
-const expandedPreviewModuleKeys = ref<string[]>([])
+const builtinPreviewOpen = ref(false)
+const previewModuleFormatsOpen = ref(false)
 const closeTool = () => {
   activeTool.value = ''
+  builtinPreviewOpen.value = false
+  previewModuleFormatsOpen.value = false
 }
 const openTool = (key: string) => {
   activeTool.value = key
-  expandedPreviewModuleKeys.value = key === 'preview-modules' ? previewModules.value.slice(0, 1).map(module => module.key) : []
+  builtinPreviewOpen.value = false
+  previewModuleFormatsOpen.value = false
 }
-const previewModuleSummary = computed(() => {
-  const total = previewModules.value.length
-  const installed = previewModules.value.filter(module => module.installed).length
-  return total ? `${installed}/${total} ${t('installed')}` : t('previewModuleMissing')
-})
+const toggleBuiltinPreview = () => {
+  builtinPreviewOpen.value = !builtinPreviewOpen.value
+}
+const togglePreviewModuleFormats = () => {
+  previewModuleFormatsOpen.value = !previewModuleFormatsOpen.value
+}
+const builtinPreviewActions = computed<DockAction[]>(() => [{
+  key: 'expand',
+  icon: builtinPreviewOpen.value ? '#iconOpenListChevronDown' : '#iconOpenListChevronRight',
+  label: t(builtinPreviewOpen.value ? 'collapse' : 'expand'),
+  run: toggleBuiltinPreview,
+}])
+const previewModuleRowActions = computed<DockAction[]>(() => [
+  ...previewModuleActions.value,
+  ...(previewModuleStatus.value.installed && extensionPreviewRenderers.value.length
+    ? [{
+        key: 'expand',
+        icon: previewModuleFormatsOpen.value ? '#iconOpenListChevronDown' : '#iconOpenListChevronRight',
+        label: t(previewModuleFormatsOpen.value ? 'collapse' : 'expand'),
+        run: togglePreviewModuleFormats,
+      }]
+    : []),
+])
+const previewModuleSummary = computed(() =>
+  previewModuleStatus.value.installed
+    ? `v${previewModuleStatus.value.version} · ${t('previewModuleReady')}`
+    : t('previewModuleMissing'),
+)
 const toolLaunchers = computed(() => [
-  { key: 'preview-modules', icon: '#iconOpenListPackage', title: t('previewModules'), desc: previewModuleSummary.value, tags: previewModules.value.length ? [{ key: 'count', text: String(previewModules.value.length) }] : [], open: () => openTool('preview-modules') },
+  { key: 'preview-modules', icon: '#iconOpenListPackage', title: t('previewModules'), desc: previewModuleSummary.value, tags: [{ key: 'status', text: previewModuleStatus.value.installed ? t('previewModuleReady') : t('previewModuleMissing'), className: previewModuleStatus.value.installed ? 'b3-chip--success' : 'b3-chip--warning' }], open: () => openTool('preview-modules') },
   { key: 'index', icon: '#iconOpenListSearch', title: t('indexTools'), desc: t('toolIndexDesc'), actions: sectionActions.value.tools, open: () => openTool('index') },
   { key: 'config', icon: '#iconOpenListWrench', title: t('configImportExport'), desc: t('toolConfigDesc'), open: () => openTool('config') },
   { key: 'external-previews', icon: '#iconOpenListExternalLink', title: t('externalPreviews'), desc: t('toolExternalPreviewDesc'), open: () => openTool('external-previews') },
 ])
 const activeToolTitle = computed(() => toolLaunchers.value.find(tool => tool.key === activeTool.value)?.title || '')
-const togglePreviewModuleFeatures = (key: string) => {
-  expandedPreviewModuleKeys.value = expandedPreviewModuleKeys.value.includes(key)
-    ? []
-    : [key]
-}
 
 const pageActionMap: Record<string, keyof typeof sectionActions.value> = {
   mounts: 'mounts',
@@ -638,7 +690,7 @@ async function openNode(node: DockTreeItem) {
       if (await openOpenListMediaPreview(node.name, node.path))
         return
     }
-    if (await openPreviewModule(node, kind))
+    if (await openPreviewModule(node))
       return
     if (!isCompanionFile(node))
       openFileManager(node.path)
@@ -690,14 +742,8 @@ const selectedTreeItems = computed(() =>
   visibleNodes.value.filter(item => selectedTreePaths.value.includes(treeItemPath(item))),
 )
 
-async function openPreviewModule(item: DockTreeItem, kind = openListFileKind(item.name, item.is_dir)) {
-  const moduleInfo = previewModuleForFile(item.name, kind)
-  if (!moduleInfo)
-    return false
-  if (await previewModuleForFileReady(item.name, kind))
-    window._siyuan_cloud?.openPreviewModule?.(item.path, item.name)
-  else
-    showMessage(t('previewModuleMissingOpenTools'), 3000)
+async function openPreviewModule(item: DockTreeItem) {
+  window._siyuan_cloud?.openPreviewModule?.(item.path, item.name)
   return true
 }
 

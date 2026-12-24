@@ -252,14 +252,7 @@ import {
   openOpenListFileItemMenu,
   parentOpenListPath as parentPath,
 } from '@/utils/file_actions'
-import {
-  openListFileIconHref,
-  openListFileIconName,
-} from '@/utils/icon'
-import {
-  previewModuleForFile,
-  previewModuleForFileReady,
-} from '@/utils/preview_modules'
+import { openListFileIconHref, openListFileIconName } from '@/utils/icon'
 import {
   formatModified,
   formatSize,
@@ -714,20 +707,11 @@ async function openFile(item: FsItem) {
     if (await openOpenListMediaPreview(item.name, path))
       return
   }
-  await openPreviewModule(item, kind)
+  await openPreviewModule(item)
 }
 
-async function openPreviewModule(item: FsItem, kind = fileKind(item)) {
-  const path = itemPath(item)
-  const moduleInfo = previewModuleForFile(item.name, kind)
-  if (moduleInfo) {
-    if (await previewModuleForFileReady(item.name, kind))
-      window._siyuan_cloud?.openPreviewModule?.(path, item.name)
-    else
-      showMessage(tf('previewModuleMissingOpenTools', 'Install the preview module from Tools first.'), 3000)
-    return
-  }
-  showMessage(tf('previewModuleMissingOpenTools', 'Install the preview module from Tools first.'), 3000)
+async function openPreviewModule(item: FsItem) {
+  window._siyuan_cloud?.openPreviewModule?.(itemPath(item), item.name)
 }
 
 function openSettings() {

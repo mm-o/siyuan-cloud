@@ -14,14 +14,15 @@ import {
 import { testOpenListDirect } from '@/utils/openlist_direct'
 import { fetchKernelStatus } from '@/utils/status'
 import {
+  BUILTIN_PREVIEW_RENDERERS,
+  emptyPreviewModuleStatus,
+  getPreviewModuleStatus,
   installPreviewModule,
-  PREVIEW_MODULES,
-  previewModuleEnabledCategoryKeys,
-  previewModuleInstalledMap,
-  previewModulePublicUrl,
-  setPreviewModuleEnabledCategoryKeys,
-  type PreviewModule,
-  type PreviewModuleCategory,
+  isPreviewRendererEnabled,
+  togglePreviewRenderer,
+  uninstallPreviewModule,
+  type PreviewModuleStatus,
+  type PreviewProviderKey,
 } from '@/utils/preview_modules'
 
 type Status = 'checking' | 'online' | 'offline'
@@ -52,16 +53,6 @@ interface DriverInfo {
 interface DockSettings {
   currentTab?: string
   compactViews?: Record<string, boolean>
-}
-
-interface PreviewModuleRow extends PreviewModule {
-  installed: boolean
-  installing: boolean
-}
-
-interface PreviewModuleCategoryRow extends PreviewModuleCategory {
-  moduleKey: string
-  enabled: boolean
 }
 
 const DOCK_SETTINGS_KEY = 'siyuan-cloud-dock-settings'
@@ -116,10 +107,9 @@ export function useDock(plugin: Plugin) {
   const driverVerifySmsRequired = ref(false)
   const configText = ref('')
   const externalPreviews = ref('')
-  const previewModules = ref<PreviewModuleRow[]>(PREVIEW_MODULES.map(module => ({ ...module, installed: false, installing: false })))
-  const previewModuleCategories = ref<PreviewModuleCategoryRow[]>(PREVIEW_MODULES.flatMap(module =>
-    module.categories.map(category => ({ ...category, moduleKey: module.key, enabled: previewModuleEnabledCategoryKeys(module.key).includes(category.key) })),
-  ))
+  const previewModuleStatus = ref<PreviewModuleStatus>(emptyPreviewModuleStatus())
+  const previewModuleStage = ref('')
+  const previewRendererStateVersion = ref(0)
   let driverVerifyTimer: number | undefined
   let loadingMountEdit = false
 
@@ -809,90 +799,154 @@ export function useDock(plugin: Plugin) {
   }
 
   async function refreshPreviewModules() {
-    const installed = await previewModuleInstalledMap()
-    previewModules.value = previewModules.value.map(module => ({
-      ...module,
-      installed: !!installed[module.key],
-    }))
+    previewRendererStateVersion.value += 1
+    previewModuleStatus.value = await getPreviewModuleStatus(true)
   }
 
-  async function installPreviewModuleRow(module: PreviewModuleRow) {
-    if (module.installing)
+  function togglePreviewRendererRow(provider: PreviewProviderKey, id: string) {
+    togglePreviewRenderer(provider, id)
+    previewRendererStateVersion.value += 1
+  }
+
+  const builtinPreviewRenderers = computed(() => {
+    void previewRendererStateVersion.value
+    return BUILTIN_PREVIEW_RENDERERS.map((item) => {
+      const enabled = isPreviewRendererEnabled('builtin', item.id)
+      return {
+        id: item.id,
+        icon: item.icon || '#iconOpenListFileTextLine',
+        title: item.labelKey ? t(item.labelKey) : item.id,
+        desc: item.exts.join(', '),
+        count: item.exts.length,
+        enabled,
+      }
+    })
+  })
+
+  const builtinPreviewTags = computed(() => {
+    const total = builtinPreviewRenderers.value.length
+    const enabledCount = builtinPreviewRenderers.value.filter(item => item.enabled).length
+    return [
+      { key: 'builtin', text: t('previewNativeTag'), className: 'b3-chip--success' },
+      { key: 'enabled', text: `${enabledCount}/${total}`, className: enabledCount === total ? 'b3-chip--info' : 'b3-chip--warning' },
+    ]
+  })
+
+  const extensionPreviewRenderers = computed(() => {
+    void previewRendererStateVersion.value
+    return previewModuleStatus.value.renderers.map((renderer) => {
+      const enabled = isPreviewRendererEnabled('file-viewer', renderer.id)
+      return {
+        id: renderer.id,
+        icon: '#iconOpenListFileTextLine',
+        title: renderer.id,
+        desc: renderer.exts.join(', '),
+        count: renderer.exts.length,
+        enabled,
+      }
+    })
+  })
+
+  function previewRendererTags(enabled: boolean, count: number) {
+    return [
+      {
+        key: 'state',
+        text: enabled ? t('previewModuleFeatureEnabled') : t('previewModuleFeatureDisabled'),
+        className: enabled ? 'b3-chip--success' : 'b3-chip--warning',
+      },
+      { key: 'count', text: String(count), className: 'b3-chip--info' },
+    ]
+  }
+
+  function previewRendererActions(provider: PreviewProviderKey, id: string, enabled: boolean) {
+    return [{
+      key: 'toggle',
+      icon: enabled ? '#iconOpenListEyeOff' : '#iconOpenListEye',
+      label: enabled ? t('disable') : t('enable'),
+      run: () => togglePreviewRendererRow(provider, id),
+    }]
+  }
+
+  async function installPreviewModuleRow() {
+    if (previewModuleStatus.value.installing)
       return
-    module.installing = true
+    previewModuleStatus.value.installing = true
+    previewModuleStage.value = ''
     try {
-      const payload = await installPreviewModule(module)
+      const payload = await installPreviewModule((stage) => {
+        previewModuleStage.value = stage
+      })
       if (payload.code !== 200)
         throw new Error(payload.message || `Siyuan Cloud code ${payload.code}`)
-      module.installed = true
+      if (payload.data)
+        previewModuleStatus.value = payload.data
       showMessage(t('previewModuleInstalled'))
     } catch (error) {
       showMessage(error instanceof Error ? error.message : String(error), 4000, 'error')
     } finally {
-      module.installing = false
+      previewModuleStatus.value.installing = false
+      previewModuleStage.value = ''
     }
   }
 
-  function previewModuleDescription(module: PreviewModuleRow, expanded = false) {
-    const status = module.installing ? t('previewModuleInstalling') : module.installed ? t('previewModuleReady') : t('previewModuleMissing')
-    const rows = previewModuleCategories.value.filter(category => category.moduleKey === module.key)
-    return `${status} / ${rows.filter(category => category.enabled).length}/${rows.length} / ${t(expanded ? 'collapse' : 'expand')}`
-  }
-
-  function previewModuleTags(module: PreviewModuleRow) {
-    return [
-      ...(module.key === 'open-file-viewer' ? [{ key: 'recommended', text: t('previewModuleRecommended'), className: 'b3-chip--green' }] : []),
-      ...(module.key === 'file-viewer-office' ? [{ key: 'large', text: t('previewModuleLarge'), className: 'b3-chip--info' }] : []),
-      { key: 'version', text: module.version },
-      { key: 'status', text: module.installed ? t('installed') : t('notInstalled'), className: module.installed ? 'b3-chip--green' : '' },
-    ]
-  }
-
-  function previewModuleActions(module: PreviewModuleRow) {
-    return [
-      { key: 'install', icon: module.installed ? '#iconOpenListRefreshCw' : '#iconOpenListDownload', label: module.installed ? t('previewModuleReinstall') : t('previewModuleInstall'), run: () => installPreviewModuleRow(module) },
-      { key: 'copy', icon: '#iconOpenListCopy', label: t('copyRoute'), run: () => copyPreviewModuleUrl(module) },
-    ]
-  }
-
-  function previewModuleFeatureRows(module: PreviewModuleRow) {
-    return previewModuleCategories.value.filter(category => category.moduleKey === module.key)
-  }
-
-  function previewModuleCategoryTags(category: PreviewModuleCategoryRow) {
-    return [
-      { key: 'status', text: category.enabled ? t('previewModuleFeatureEnabled') : t('previewModuleFeatureDisabled'), className: category.enabled ? 'b3-chip--success' : 'b3-chip--warning' },
-      { key: 'count', text: String(category.exts.length), className: 'b3-chip--info' },
-    ]
-  }
-
-  function previewModuleCategoryActions(category: PreviewModuleCategoryRow) {
-    return [{ key: 'toggle', icon: category.enabled ? '#iconOpenListEyeOff' : '#iconOpenListEye', label: category.enabled ? t('disable') : t('enable'), run: () => togglePreviewModuleCategory(category) }]
-  }
-
-  function togglePreviewModuleCategory(category: PreviewModuleCategoryRow) {
-    const enabled = !category.enabled
-    const group = category.group || category.key
-    previewModuleCategories.value = previewModuleCategories.value.map(item =>
-      item.key === category.key
-        ? { ...item, enabled: item.moduleKey === category.moduleKey && enabled }
-        : enabled && item.moduleKey !== category.moduleKey && (item.group || item.key) === group
-          ? { ...item, enabled: false }
-        : item,
-    )
-    for (const module of previewModules.value)
-      setPreviewModuleEnabledCategoryKeys(module.key, previewModuleCategories.value.filter(item => item.moduleKey === module.key && item.enabled).map(item => item.key))
-  }
-
-  async function copyPreviewModuleUrl(module: PreviewModuleRow) {
-    const url = previewModulePublicUrl(module)
+  async function uninstallPreviewModuleRow() {
+    if (previewModuleStatus.value.installing)
+      return
+    previewModuleStatus.value.installing = true
     try {
-      await navigator.clipboard.writeText(url)
-      showMessage(t('routeCopied'))
-    } catch {
-      showMessage(url, 3000, 'info')
+      const payload = await uninstallPreviewModule()
+      if (payload.code !== 200)
+        throw new Error(payload.message || `Siyuan Cloud code ${payload.code}`)
+      previewModuleStatus.value = emptyPreviewModuleStatus()
+      showMessage(t('previewModuleUninstalled'))
+    } catch (error) {
+      showMessage(error instanceof Error ? error.message : String(error), 4000, 'error')
+    } finally {
+      previewModuleStatus.value.installing = false
     }
   }
+
+  const previewModuleDescription = computed(() => {
+    const mod = previewModuleStatus.value
+    if (mod.installing)
+      return previewModuleStage.value ? `${t('previewModuleInstalling')} (${previewModuleStage.value})` : t('previewModuleInstalling')
+    if (!mod.installed)
+      return t('previewModuleNotInstalledDesc')
+    const extCount = mod.exts.length
+    return extCount
+      ? `${mod.source} · ${extCount} ${t('previewModuleFormatCount')}`
+      : mod.source
+  })
+
+  const previewModuleTags = computed(() => {
+    const mod = previewModuleStatus.value
+    if (mod.installing)
+      return [{ key: 'status', text: t('previewModuleInstalling'), className: 'b3-chip--info' }]
+    if (!mod.installed)
+      return [{ key: 'status', text: t('previewModuleMissing'), className: 'b3-chip--warning' }]
+    const total = extensionPreviewRenderers.value.length
+    const enabledCount = extensionPreviewRenderers.value.filter(item => item.enabled).length
+    return [
+      { key: 'status', text: t('previewModuleReady'), className: 'b3-chip--success' },
+      ...(mod.version ? [{ key: 'version', text: `v${mod.version}`, className: 'b3-chip--info' }] : []),
+      ...(total ? [{ key: 'enabled', text: `${enabledCount}/${total}`, className: enabledCount === total ? 'b3-chip--info' : 'b3-chip--warning' }] : []),
+    ]
+  })
+
+  const previewModuleActions = computed(() => {
+    const mod = previewModuleStatus.value
+    return [
+      {
+        key: 'install',
+        icon: mod.installed ? '#iconOpenListRefreshCw' : '#iconOpenListDownload',
+        label: mod.installed ? t('previewModuleUpdateLatest') : t('previewModuleInstallLatest'),
+        run: () => installPreviewModuleRow(),
+      },
+      ...(mod.installed
+        ? [{ key: 'uninstall', icon: '#iconOpenListTrash2', label: t('previewModuleUninstall'), run: () => uninstallPreviewModuleRow() }]
+        : []),
+    ]
+  })
 
 
 
@@ -1089,14 +1143,16 @@ export function useDock(plugin: Plugin) {
     openAddMount,
     openEditMount,
     refreshDriverQrCode,
+    builtinPreviewRenderers,
+    builtinPreviewTags,
+    extensionPreviewRenderers,
     previewModuleActions,
-    previewModuleCategories,
-    previewModuleCategoryActions,
-    previewModuleCategoryTags,
     previewModuleDescription,
-    previewModuleFeatureRows,
-    previewModules,
+    previewModuleStatus,
     previewModuleTags,
+    previewRendererActions,
+    previewRendererTags,
+    togglePreviewRendererRow,
     submitDriverSmsCode,
     refreshAll,
     selectedStorageId,

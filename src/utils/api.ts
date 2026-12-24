@@ -35,30 +35,6 @@ window.addEventListener('siyuan-cloud:changed', () => {
   cachedStoredConfig = null
 })
 
-export const fsGet = (
-  path: string = '/',
-  password = '',
-): Promise<OpenListResp> => {
-  return fsGetLocalFirst(path, password)
-}
-
-async function fsGetLocalFirst(path: string, password = '') {
-  const mount = await storedMountForPath(path)
-  if (isSiyuanWorkspaceMount(mount))
-    return fsGetKernel(path, password)
-  if (isLocalMount(mount)) {
-    const local = await getLocal(path)
-    if (local)
-      return local
-  }
-  if (isDirectMount(mount)) {
-    const direct = await getOpenListDirect(path)
-    if (direct)
-      return direct
-  }
-  return fsGetKernel(path, password)
-}
-
 function fsGetKernel(path: string, password = '') {
   return r.post('/fs/get', {
     path,
@@ -291,29 +267,12 @@ export const indexBuild = (): Promise<OpenListResp> => r.post('/admin/index/buil
 
 export const indexProgress = (): Promise<OpenListResp> => r.get('/admin/index/progress')
 
-export const fsOther = (body: {
-  path: string
-  method: string
-  data?: Record<string, any>
-  password?: string
-}): Promise<OpenListResp> => {
-  return r.post('/fs/other', body)
-}
-
 export function openListAbsoluteUrl(url: string, options: { escapeHash?: boolean, escapeQuestion?: boolean } = {}) {
   if (!url)
     return ''
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url))
     return normalizeResourceUrl(url, options)
   return normalizeResourceUrl(`${location.origin}${url.startsWith('/') ? '' : '/'}${url}`, options)
-}
-
-export function openListStableUrl(url: string, options: { escapeHash?: boolean, escapeQuestion?: boolean } = {}) {
-  if (!url)
-    return ''
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url))
-    return normalizeResourceUrl(url, options)
-  return normalizeResourceUrl(`${url.startsWith('/') ? '' : '/'}${url}`, options)
 }
 
 export function siyuanWorkspacePublicUrl(path: string) {

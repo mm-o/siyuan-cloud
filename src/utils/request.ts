@@ -37,10 +37,6 @@ export function withOpenListHeaders(headers?: HeadersInit) {
   return merged
 }
 
-export function withOpenListAuthQuery(url: string) {
-  return url
-}
-
 function jsonHeaders(headers?: HeadersInit) {
   return withOpenListHeaders({
     'Content-Type': 'application/json',
@@ -48,17 +44,13 @@ function jsonHeaders(headers?: HeadersInit) {
   })
 }
 
-export function openListCurrentUrl(path: string) {
+export function openListShareUrl(path: string) {
   if (!path)
     return ''
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(path))
     return normalizeResourceUrl(path)
   const route = path.startsWith('/') ? path : `/${path}`
   return normalizeResourceUrl(`${location.origin}${route}`)
-}
-
-export function openListShareUrl(path: string) {
-  return openListCurrentUrl(path)
 }
 
 export function normalizeResourceUrl(url: string, options: { escapeHash?: boolean, escapeQuestion?: boolean } = {}) {
@@ -71,15 +63,6 @@ export function normalizeResourceUrl(url: string, options: { escapeHash?: boolea
   const base = 'http://siyuan-cloud.local'
   const parsed = new URL(prepared, base)
   return absolute ? parsed.href : `${parsed.pathname}${parsed.search}${parsed.hash}`
-}
-
-export function formatResourceUrlForMarkdown(url: string) {
-  const normalized = normalizeResourceUrl(url)
-  if (!normalized.toLowerCase().startsWith('file://'))
-    return normalized.replace(/(?:%[89A-F][0-9A-F])+/gi, value => decodeURIComponent(value))
-  const parsed = new URL(normalized)
-  const pathname = decodeURIComponent(parsed.pathname).replace(/\s/g, '%20').replace(/#/g, '%23').replace(/\?/g, '%3F')
-  return `file://${pathname}`
 }
 
 export interface OpenListResp<T = any> {
@@ -139,16 +122,6 @@ export async function openListJson(path: string, body?: unknown, init?: RequestI
   return payload
 }
 
-export async function fetchOpenListText(path: string, init?: RequestInit) {
-  const { response, text } = await fetchOpenListSafe(`${privateBase}${path}`, {
-    ...init,
-    headers: withOpenListHeaders(init?.headers),
-  })
-  if (!response.ok)
-    throw new Error(`HTTP ${response.status}: ${text}`)
-  return { response, text }
-}
-
 async function requestOpenList<T = any>(path: string, init?: RequestInit): Promise<OpenListResp<T>> {
   try {
     const { response, text } = await fetchOpenListSafe(`${privateBase}/api${path}`, {
@@ -185,13 +158,6 @@ export const r = {
       method: 'POST',
       headers: jsonHeaders(init?.headers),
       body: body === undefined ? undefined : JSON.stringify(body),
-    })
-  },
-  put<T = any>(path: string, body?: BodyInit | null, init?: RequestInit): Promise<OpenListResp<T>> {
-    return requestOpenList<T>(path, {
-      ...init,
-      method: 'PUT',
-      body,
     })
   },
 }
