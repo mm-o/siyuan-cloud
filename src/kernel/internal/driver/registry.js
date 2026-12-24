@@ -1,4 +1,5 @@
 import { normalizePath } from "../model/path.js";
+import { normalizeAdditionCredentials, withRefreshLock } from "./common.js";
 import { create115Driver } from "./115/driver.js";
 import { create115OpenDriver } from "./115_open/driver.js";
 import { create115ShareDriver } from "./115_share/driver.js";
@@ -20,9 +21,9 @@ import { createWebDavDriver } from "./webdav/driver.js";
 import { createWpsDriver } from "./wps/driver.js";
 
 const parseAddition = (storage) => {
-  if (storage.addition_json) return storage.addition_json;
+  if (storage.addition_json) return normalizeAdditionCredentials({ ...storage.addition_json });
   try {
-    return JSON.parse(storage.addition || "{}");
+    return normalizeAdditionCredentials(JSON.parse(storage.addition || "{}"));
   } catch (_) {
     return {};
   }
@@ -36,7 +37,16 @@ const relPathForMount = (mountPath, path) => {
   return normalizePath(rest || "/");
 };
 
-export const createDriverRuntime = ({ client, getSettings, saveStorageAddition, workspaceGet, workspaceList, workspacePublicUrl, workspaceReadText }) => {
+export const createDriverRuntime = ({
+  client,
+  getSettings,
+  saveStorageAddition,
+  saveStorageStatus,
+  workspaceGet,
+  workspaceList,
+  workspacePublicUrl,
+  workspaceReadText,
+}) => {
   const drivers = {
     SiYuanWorkspace: createSiYuanWorkspaceDriver({ workspaceGet, workspaceList, workspacePublicUrl, workspaceReadText }),
     OpenList: createOpenListDriver({ client }),
@@ -70,6 +80,7 @@ export const createDriverRuntime = ({ client, getSettings, saveStorageAddition, 
     UCTV: createQuarkUCTVDriver({ client }),
     WPS: createWpsDriver({ client }),
   };
+
   const runtimeStorage = (storage) => {
     const addition = parseAddition(storage);
     return {
@@ -83,10 +94,68 @@ export const createDriverRuntime = ({ client, getSettings, saveStorageAddition, 
     };
   };
 
+  const renewTimers = new Map();
+
+  const stopTimer = (storageId) => {
+    const timer = renewTimers.get(storageId);
+    if (timer) {
+      clearInterval(timer);
+      renewTimers.delete(storageId);
+    }
+  };
+
+  const renewOne = async (storage) => {
+    if (!storage || storage.disabled) return { skipped: true };
+    const driver = drivers[storage.driver];
+    if (!driver?.renew?.run) return { skipped: true };
+    const current = runtimeStorage(storage);
+    try {
+      await withRefreshLock(current, () => driver.renew.run(current));
+      if (saveStorageStatus) await saveStorageStatus(storage, "work");
+      return { ok: true };
+    } catch (error) {
+      const message = error?.message || "renew failed";
+      if (saveStorageStatus) await saveStorageStatus(storage, message);
+      return { ok: false, error: message };
+    }
+  };
+
+  const syncStorage = (storage) => {
+    if (!storage?.id) return;
+    stopTimer(storage.id);
+    if (storage.disabled) return;
+    const intervalMs = Number(drivers[storage.driver]?.renew?.intervalMs || 0);
+    if (intervalMs <= 0) return;
+    const timer = setInterval(() => {
+      renewOne(storage).catch(() => {});
+    }, intervalMs);
+    timer?.unref?.();
+    renewTimers.set(storage.id, timer);
+  };
+
   const runtime = {
     drivers,
     canHandle(storage) {
       return !!drivers[storage?.driver];
+    },
+    dropStorage(storageId) {
+      stopTimer(storageId);
+    },
+    renewStorage: renewOne,
+    syncStorage,
+    syncAll(storages) {
+      const activeIds = new Set();
+      for (const storage of storages || []) {
+        if (!storage?.id) continue;
+        activeIds.add(storage.id);
+        syncStorage(storage);
+      }
+      for (const id of [...renewTimers.keys()]) {
+        if (!activeIds.has(id)) stopTimer(id);
+      }
+    },
+    stopAll() {
+      for (const id of [...renewTimers.keys()]) stopTimer(id);
     },
     mountEntries(storages, now) {
       const seen = new Set();
@@ -152,7 +221,7 @@ export const createDriverRuntime = ({ client, getSettings, saveStorageAddition, 
       const driver = drivers[driverName];
       if (!driver?.test) throw new Error(`driver [${driverName}] does not expose a test method`);
       return driver.test({
-        addition_json: addition || {},
+        addition_json: normalizeAdditionCredentials({ ...(addition || {}) }),
         driver: driverName,
         mount_path: "/",
         settings: getSettings ? getSettings() : {},

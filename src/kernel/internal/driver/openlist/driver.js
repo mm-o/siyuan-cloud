@@ -1,8 +1,5 @@
-import {
-  basename,
-  dirname,
-  normalizePath,
-} from "../../model/path.js";
+import { normalizePath } from "../../model/path.js";
+import { persistAddition, withRefreshLock } from "../common.js";
 import {
   forwardProxy,
   remoteJson,
@@ -44,7 +41,7 @@ const withOpenListHint = async (operation) => {
   }
 };
 
-const login = async (client, storage) => {
+const login = (client, storage) => withRefreshLock(storage, async () => {
   const addition = storage.addition_json;
   if (!addition.username && !addition.Username) return;
   const payload = await withOpenListHint(() => remoteJson(
@@ -60,8 +57,8 @@ const login = async (client, storage) => {
     },
   ));
   addition.token = payload?.data?.token || "";
-  if (storage.saveDriverStorage) await storage.saveDriverStorage(addition);
-};
+  await persistAddition(storage);
+});
 
 const objFrom = (item, path) => ({
   name: item.name,
@@ -110,11 +107,7 @@ export const createOpenListDriver = ({ client }) => {
         content: (data.content || []).map((item) => objFrom(item, normalizePath(relPath + "/" + item.name))),
         total: Number(data.total || data.content?.length || 0),
         readme: data.readme || "",
-        header: data.header || "",
-        write: data.write !== false,
-        provider: "OpenList",
-        direct_upload_tools: [],
-      };
+        header: data.header || "",        provider: "OpenList",      };
     },
     async get(storage, relPath, options = {}) {
       const addition = storage.addition_json;

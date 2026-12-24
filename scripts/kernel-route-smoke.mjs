@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { zipSync } from "fflate";
 import { signAwsV4 } from "../src/kernel/internal/driver/aws4.js";
+import { normalizeAdditionCredentials, withRefreshLock } from "../src/kernel/internal/driver/common.js";
 import { proxy } from "../src/kernel/server/common/proxy.js";
 
 const storageData = new Map();
@@ -399,6 +400,57 @@ for (const [method, path] of [
   assert.deepEqual(headers.Authorization, ["Basic abc"]);
   assert.deepEqual(headers["user-agent"], ["UA"]);
   assert.equal(headers.cookie, undefined);
+}
+
+// 9. Storage persistence, credential preservation, and single-flight refresh lock
+{
+  const normalized = normalizeAdditionCredentials({ AccessToken: "at-1", RefreshToken: "rt-1", Cookie: "c=1" });
+  assert.deepEqual(normalized, { access_token: "at-1", refresh_token: "rt-1", cookie: "c=1" });
+
+  let runs = 0;
+  const storageObj = { id: 99, mount_path: "/lock-test", driver: "AliyundriveOpen" };
+  const results = await Promise.all([
+    withRefreshLock(storageObj, async () => { runs += 1; await new Promise((r) => setTimeout(r, 15)); return "tok"; }),
+    withRefreshLock(storageObj, async () => { runs += 1; return "tok2"; }),
+    withRefreshLock(storageObj, async () => { runs += 1; return "tok3"; }),
+  ]);
+  assert.equal(runs, 1);
+  assert.deepEqual(results, ["tok", "tok", "tok"]);
+
+  const created = await json({
+    body: {
+      mount_path: "/renew-test",
+      driver: "AliyundriveOpen",
+      addition: { AccessToken: "live-at", RefreshToken: "live-rt" },
+    },
+    method: "POST",
+    path: "/api/admin/storage/create",
+  });
+  assert.equal(created.code, 200);
+  const sid = created.data.id;
+
+  // Updating remark with empty access_token must preserve live credentials
+  const updated = await json({
+    body: {
+      id: sid,
+      mount_path: "/renew-test",
+      driver: "AliyundriveOpen",
+      remark: "updated-remark",
+      addition: { access_token: "", refresh_token: "live-rt" },
+    },
+    method: "POST",
+    path: "/api/admin/storage/update",
+  });
+  assert.equal(updated.code, 200);
+
+  const fetched = await json({ method: "GET", path: "/api/admin/storage/get", query: `id=${sid}` });
+  const savedAddition = JSON.parse(fetched.data.addition);
+  assert.equal(savedAddition.access_token, "live-at");
+  assert.equal(savedAddition.refresh_token, "live-rt");
+  assert.equal(savedAddition.AccessToken, undefined);
+
+  const deleted = await json({ body: { id: sid }, method: "POST", path: "/api/admin/storage/delete" });
+  assert.equal(deleted.code, 200);
 }
 
 console.log("kernel route smoke ok");

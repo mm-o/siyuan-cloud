@@ -1,4 +1,4 @@
-import { basename, dirname, normalizePath } from "../../model/path.js";
+import { basename, normalizePath } from "../../model/path.js";
 import { forwardProxy } from "../http.js";
 import { encodeRfc3986, hmacSha256, sha256Hex, signAwsV4 } from "../aws4.js";
 
@@ -23,23 +23,6 @@ const headerValue = (headers = {}, name) => {
     return Array.isArray(value) ? String(value[0] || "") : String(value || "");
   }
   return "";
-};
-
-const base64ToBytes = (value) => {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  const clean = String(value || "").replace(/[\r\n\s]/g, "");
-  const bytes = [];
-  for (let i = 0; i < clean.length; i += 4) {
-    const a = chars.indexOf(clean[i]);
-    const b = chars.indexOf(clean[i + 1]);
-    const c = clean[i + 2] === "=" ? -1 : chars.indexOf(clean[i + 2]);
-    const d = clean[i + 3] === "=" ? -1 : chars.indexOf(clean[i + 3]);
-    if (a < 0 || b < 0) continue;
-    bytes.push((a << 2) | (b >> 4));
-    if (c >= 0) bytes.push(((b & 15) << 4) | (c >> 2));
-    if (d >= 0) bytes.push(((c & 3) << 6) | d);
-  }
-  return Uint8Array.from(bytes);
 };
 
 const s3Url = (addition, key = "", query = "") => {
@@ -86,43 +69,6 @@ const canonicalQuery = (params) => Object.entries(params)
   .map(([name, value]) => `${encodeRfc3986(name)}=${encodeRfc3986(value)}`)
   .join("&");
 const withQuery = (url, query) => `${url.origin}${url.pathname}${query ? `?${query}` : ""}`;
-
-const presignPutObject = (addition, key) => {
-  const now = new Date();
-  const amz = amzDate(now);
-  const date = dateStamp(now);
-  const region = regionOf(addition);
-  const scope = `${date}/${region}/s3/aws4_request`;
-  const url = new URL(directUploadUrl(addition, key));
-  const params = {
-    "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
-    "X-Amz-Credential": `${addition.access_key_id}/${scope}`,
-    "X-Amz-Date": amz,
-    "X-Amz-Expires": signExpireSeconds(addition),
-    "X-Amz-SignedHeaders": "host",
-  };
-  if (addition.session_token) params["X-Amz-Security-Token"] = addition.session_token;
-  const query = canonicalQuery(params);
-  const canonicalRequest = [
-    "PUT",
-    url.pathname || "/",
-    query,
-    `host:${url.host}\n`,
-    "host",
-    "UNSIGNED-PAYLOAD",
-  ].join("\n");
-  const stringToSign = [
-    "AWS4-HMAC-SHA256",
-    amz,
-    scope,
-    sha256Hex(canonicalRequest),
-  ].join("\n");
-  const kDate = hmacSha256(`AWS4${addition.secret_access_key}`, date);
-  const kRegion = hmacSha256(kDate, region);
-  const kService = hmacSha256(kRegion, "s3");
-  const kSigning = hmacSha256(kService, "aws4_request");
-  return withQuery(url, `${query}&X-Amz-Signature=${hex(hmacSha256(kSigning, stringToSign))}`);
-};
 
 const presignGetObject = (addition, key, { customHost = "", disposition = "" } = {}) => {
   const now = new Date();
@@ -257,47 +203,6 @@ const listState = (xml) => ({
   nextMarker: decodeXml(tagText(xml, "NextMarker")),
 });
 
-const listKeys = async (client, addition, prefix, { maxKeys = 0 } = {}) => {
-  const version = addition.list_object_version === "v2" ? "v2" : "v1";
-  const keys = [];
-  let continuationToken = "";
-  let marker = "";
-  let startAfter = "";
-  for (;;) {
-    const params = new URLSearchParams();
-    if (version === "v2") params.set("list-type", "2");
-    params.set("prefix", prefix);
-    if (version === "v2" && continuationToken) params.set("continuation-token", continuationToken);
-    if (version === "v2" && startAfter) params.set("start-after", startAfter);
-    if (version !== "v2" && marker) params.set("marker", marker);
-    if (maxKeys) params.set("max-keys", String(maxKeys));
-    const data = await signedRequest(client, addition, "GET", "", {
-      contentType: "",
-      query: params.toString(),
-    });
-    const state = listState(data.body);
-    keys.push(...state.contents.map((chunk) => decodeXml(tagText(chunk, "Key"))).filter(Boolean));
-    if (maxKeys && keys.length >= maxKeys) return keys.slice(0, maxKeys);
-    if (!state.isTruncated) break;
-    if (version === "v2") {
-      continuationToken = state.nextContinuationToken;
-      if (continuationToken) continue;
-      const last = state.contents.at(-1);
-      if (!last) break;
-      startAfter = decodeXml(tagText(last, "Key"));
-      if (!startAfter) break;
-      continue;
-    }
-    marker = state.nextMarker;
-    if (!marker) {
-      const last = state.contents.at(-1);
-      marker = last ? decodeXml(tagText(last, "Key")) : "";
-    }
-    if (!marker) break;
-  }
-  return keys;
-};
-
 const parseListObjects = (xml, relPath, addition) => {
   const placeholder = placeholderName(addition);
   const dirs = (String(xml || "").match(/<CommonPrefixes>[\s\S]*?<\/CommonPrefixes>/gi) || [])
@@ -328,45 +233,6 @@ const parseListObjects = (xml, relPath, addition) => {
     })
     .filter((item) => item?.name && item.name !== placeholder && item.name !== addition.placeholder);
   return [...dirs, ...files];
-};
-
-const copyFile = async (client, addition, srcRelPath, dstKey) => {
-  const src = `${addition.bucket}/${keyFor(srcRelPath)}`;
-  await signedRequest(client, addition, "PUT", dstKey, {
-    contentType: "",
-    headers: { "x-amz-copy-source": `/${encodeURIComponent(src).replace(/%2F/g, "/")}` },
-  });
-};
-
-const copyPath = async (client, addition, relPath, dstRelPath, dstName = basename(relPath)) => {
-  const srcPrefix = keyFor(relPath, true);
-  const dstPath = normalizePath(dstRelPath + "/" + dstName);
-  const dstBase = keyFor(dstPath, true);
-  const keys = await listKeys(client, addition, srcPrefix, { maxKeys: 1 });
-  if (!keys.length) {
-    await copyFile(client, addition, relPath, keyFor(dstPath));
-    return;
-  }
-  const allKeys = await listKeys(client, addition, srcPrefix);
-  for (const key of allKeys) {
-    await copyFile(client, addition, key, `${dstBase}${key.slice(srcPrefix.length)}`);
-  }
-};
-
-const removePath = async (client, addition, relPath) => {
-  const prefix = keyFor(relPath, true);
-  const keys = await listKeys(client, addition, prefix, { maxKeys: 1 });
-  if (!keys.length) {
-    await signedRequest(client, addition, "DELETE", keyFor(relPath), { contentType: "" });
-    return;
-  }
-  for (const key of await listKeys(client, addition, prefix)) {
-    await signedRequest(client, addition, "DELETE", key, { contentType: "" });
-  }
-  await signedRequest(client, addition, "DELETE", keyFor(normalizePath(relPath + "/" + placeholderName(addition))), { contentType: "" });
-  if (addition.placeholder) {
-    await signedRequest(client, addition, "DELETE", keyFor(normalizePath(relPath + "/" + addition.placeholder)), { contentType: "" });
-  }
 };
 
 export const createS3Driver = ({ client }) => ({
@@ -406,11 +272,7 @@ export const createS3Driver = ({ client }) => ({
       content,
       total: content.length,
       readme: "",
-      header: "",
-      write: true,
-      provider: "S3",
-      direct_upload_tools: addition.enable_direct_upload ? ["HttpDirect"] : [],
-    };
+      header: "",      provider: "S3",    };
   },
   async get(storage, relPath) {
     const addition = storage.addition_json;

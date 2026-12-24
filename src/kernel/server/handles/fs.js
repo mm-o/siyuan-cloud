@@ -6,6 +6,7 @@ import {
 } from "../common/response.js";
 import { normalizePath } from "../../internal/model/path.js";
 import { linkFromDriverData } from "../../internal/model/args.js";
+import { boolValue, headerValue } from "../../internal/driver/common.js";
 import { driverInfoMap } from "../../internal/driver/info.js";
 
 export const createFsHandlers = ({
@@ -29,11 +30,6 @@ export const createFsHandlers = ({
     },
   });
 
-  const boolValue = (value, fallback = false) => {
-    if (value === undefined || value === null || value === "") return fallback;
-    return value === true || value === "true" || value === 1 || value === "1";
-  };
-
   const storageShouldProxy = (storage) => {
     const config = driverInfoMap()[storage?.driver]?.config || {};
     return boolValue(config.only_proxy) || boolValue(storage?.web_proxy, boolValue(config.prefer_proxy));
@@ -44,14 +40,7 @@ export const createFsHandlers = ({
 
   const requestMeta = (request) => request?.request || request?.Request || {};
   const requestHeaders = (request) => requestMeta(request)?.headers || requestMeta(request)?.Headers || {};
-  const requestHeader = (request, name) => {
-    const target = String(name || "").toLowerCase();
-    for (const [key, value] of Object.entries(requestHeaders(request))) {
-      if (String(key).toLowerCase() !== target) continue;
-      return Array.isArray(value) ? String(value[0] || "") : String(value || "");
-    }
-    return "";
-  };
+  const requestHeader = (request, name) => headerValue(requestHeaders(request), name);
 
   const extensionType = (name, isDir) => {
     if (isDir) return 1;

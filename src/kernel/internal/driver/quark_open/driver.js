@@ -3,13 +3,12 @@ import {
   basenameOf,
   boolValue,
   createStorageCache,
-  dirnameOf,
   parseTime,
   persistAddition,
+  withRefreshLock,
 } from "../common.js";
 import { sha256Hex } from "../aws4.js";
 import {
-  forwardProxy,
   remoteJson,
 } from "../http.js";
 
@@ -39,7 +38,7 @@ const generateReqSign = (method, pathname, signKey) => {
   };
 };
 
-const refreshTokenOnline = async (client, storage) => {
+const refreshTokenOnline = (client, storage) => withRefreshLock(storage, async () => {
   const addition = storage.addition_json;
   if (!boolValue(addition.use_online_api, true)) {
     throw new Error("local refresh token logic is not implemented yet, please use online API or contact the developer");
@@ -57,7 +56,7 @@ const refreshTokenOnline = async (client, storage) => {
   if (resp.app_id) addition.app_id = resp.app_id;
   if (resp.sign_key) addition.sign_key = resp.sign_key;
   await persistAddition(storage);
-};
+});
 
 const ensureAccessToken = async (client, storage) => {
   if (!storage.addition_json.access_token) await refreshTokenOnline(client, storage);
@@ -112,147 +111,6 @@ const rememberUserId = async (storage, user = {}) => {
     await persistAddition(storage);
   }
   return storage.addition_json.user_id || userId;
-};
-
-const ensureUserId = async (client, storage) => {
-  if (storage.addition_json.user_id) return storage.addition_json.user_id;
-  const resp = await requestQuarkOpen(client, storage, "/open/v1/user/info", { method: "GET" });
-  const userId = await rememberUserId(storage, resp?.data || {});
-  if (!userId) throw new Error("failed to get user ID");
-  return userId;
-};
-
-const base64ToBytes = (value) => {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  const clean = String(value || "").replace(/[\r\n\s]/g, "");
-  const out = [];
-  for (let i = 0; i < clean.length; i += 4) {
-    const a = chars.indexOf(clean[i]);
-    const b = chars.indexOf(clean[i + 1]);
-    const c = clean[i + 2] === "=" ? -1 : chars.indexOf(clean[i + 2]);
-    const d = clean[i + 3] === "=" ? -1 : chars.indexOf(clean[i + 3]);
-    if (a < 0 || b < 0) continue;
-    out.push((a << 2) | (b >> 4));
-    if (c >= 0) out.push(((b & 15) << 4) | (c >> 2));
-    if (d >= 0) out.push(((c & 3) << 6) | d);
-  }
-  return Uint8Array.from(out);
-};
-
-const bytesToBase64 = (bytes) => {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i];
-    const b = bytes[i + 1];
-    const c = bytes[i + 2];
-    out += chars[a >> 2];
-    out += chars[((a & 3) << 4) | ((b || 0) >> 4)];
-    out += i + 1 < bytes.length ? chars[((b & 15) << 2) | ((c || 0) >> 6)] : "=";
-    out += i + 2 < bytes.length ? chars[c & 63] : "=";
-  }
-  return out;
-};
-
-const utf8Bytes = (value) => {
-  const text = unescape(encodeURIComponent(String(value || "")));
-  const out = new Uint8Array(text.length);
-  for (let i = 0; i < text.length; i += 1) out[i] = text.charCodeAt(i);
-  return out;
-};
-
-const uploadBytes = (content, options = {}) => options.bodyEncoding === "base64"
-  ? base64ToBytes(content || "")
-  : utf8Bytes(content || "");
-
-const hex = (input) => Array.from(input, (b) => b.toString(16).padStart(2, "0")).join("");
-const rol = (value, bits) => (value << bits) | (value >>> (32 - bits));
-
-const sha1Bytes = (message) => {
-  const msg = message instanceof Uint8Array ? message : utf8Bytes(message);
-  const bitLen = msg.length * 8;
-  const paddedLen = (((msg.length + 9 + 63) >> 6) << 6);
-  const padded = new Uint8Array(paddedLen);
-  padded.set(msg);
-  padded[msg.length] = 0x80;
-  const view = new DataView(padded.buffer);
-  view.setUint32(paddedLen - 4, bitLen >>> 0);
-  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000));
-  let h0 = 0x67452301; let h1 = 0xefcdab89; let h2 = 0x98badcfe; let h3 = 0x10325476; let h4 = 0xc3d2e1f0;
-  const w = new Uint32Array(80);
-  for (let offset = 0; offset < paddedLen; offset += 64) {
-    for (let i = 0; i < 16; i += 1) w[i] = view.getUint32(offset + i * 4);
-    for (let i = 16; i < 80; i += 1) w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1) >>> 0;
-    let a = h0; let b = h1; let c = h2; let d = h3; let e = h4;
-    for (let i = 0; i < 80; i += 1) {
-      let f; let k;
-      if (i < 20) { f = (b & c) | ((~b) & d); k = 0x5a827999; }
-      else if (i < 40) { f = b ^ c ^ d; k = 0x6ed9eba1; }
-      else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8f1bbcdc; }
-      else { f = b ^ c ^ d; k = 0xca62c1d6; }
-      const temp = (rol(a, 5) + f + e + k + w[i]) >>> 0;
-      e = d; d = c; c = rol(b, 30) >>> 0; b = a; a = temp;
-    }
-    h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0; h4 = (h4 + e) >>> 0;
-  }
-  const out = new Uint8Array(20);
-  const outView = new DataView(out.buffer);
-  [h0, h1, h2, h3, h4].forEach((value, index) => outView.setUint32(index * 4, value));
-  return out;
-};
-
-const sha1Hex = (message) => hex(sha1Bytes(message));
-
-const leftRotate = (value, amount) => (value << amount) | (value >>> (32 - amount));
-const md5Hex = (input) => {
-  const source = input instanceof Uint8Array ? input : utf8Bytes(input);
-  const bitLen = source.length * 8;
-  const paddedLen = (((source.length + 9 + 63) >> 6) << 6);
-  const bytes = new Uint8Array(paddedLen);
-  bytes.set(source);
-  bytes[source.length] = 0x80;
-  const view = new DataView(bytes.buffer);
-  view.setUint32(paddedLen - 8, bitLen >>> 0, true);
-  view.setUint32(paddedLen - 4, Math.floor(bitLen / 0x100000000), true);
-  let a0 = 0x67452301; let b0 = 0xefcdab89; let c0 = 0x98badcfe; let d0 = 0x10325476;
-  const s = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
-  const k = Array.from({ length: 64 }, (_, i) => Math.floor(Math.abs(Math.sin(i + 1)) * 0x100000000) >>> 0);
-  for (let offset = 0; offset < paddedLen; offset += 64) {
-    let a = a0; let b = b0; let c = c0; let d = d0;
-    for (let i = 0; i < 64; i += 1) {
-      let f; let g;
-      if (i < 16) { f = (b & c) | (~b & d); g = i; }
-      else if (i < 32) { f = (d & b) | (~d & c); g = (5 * i + 1) % 16; }
-      else if (i < 48) { f = b ^ c ^ d; g = (3 * i + 5) % 16; }
-      else { f = c ^ (b | ~d); g = (7 * i) % 16; }
-      const tmp = d;
-      d = c;
-      c = b;
-      b = (b + leftRotate((a + f + k[i] + view.getUint32(offset + g * 4, true)) >>> 0, s[i])) >>> 0;
-      a = tmp;
-    }
-    a0 = (a0 + a) >>> 0; b0 = (b0 + b) >>> 0; c0 = (c0 + c) >>> 0; d0 = (d0 + d) >>> 0;
-  }
-  return [a0, b0, c0, d0]
-    .map((value) => [value & 0xff, (value >>> 8) & 0xff, (value >>> 16) & 0xff, (value >>> 24) & 0xff]
-      .map((byte) => byte.toString(16).padStart(2, "0")).join(""))
-    .join("");
-};
-
-const proofCode = (seed, bytes) => {
-  if (!bytes.length) return "";
-  const start = Number(BigInt(`0x${md5Hex(seed).slice(0, 16)}`) % BigInt(bytes.length));
-  return bytesToBase64(bytes.slice(start, Math.min(start + 8, bytes.length)));
-};
-
-const partInfoList = (size, partSize) => {
-  const parts = [];
-  for (let left = size, part = 1; left > 0; part += 1) {
-    const current = Math.min(partSize, left);
-    parts.push({ part_number: part, part_size: current });
-    left -= current;
-  }
-  return parts;
 };
 
 const timeFromMs = (value) => parseTime(Number(value || 0));
@@ -351,11 +209,6 @@ const downloadLink = async (client, storage, file) => {
   });
 };
 
-const manageFile = async (client, storage, pathname, body) => {
-  await requestQuarkOpen(client, storage, pathname, { body, method: "POST" });
-  cache.clear(storage);
-};
-
 export const createQuarkOpenDriver = ({ client }) => ({
   async test(storage) {
     const resp = await requestQuarkOpen(client, storage, "/open/v1/user/info", { method: "GET" });
@@ -372,11 +225,7 @@ export const createQuarkOpenDriver = ({ client }) => ({
       content,
       total: content.length,
       readme: "",
-      header: "",
-      write: true,
-      provider: storage.driver || "QuarkOpen",
-      direct_upload_tools: [],
-    };
+      header: "",      provider: storage.driver || "QuarkOpen",    };
   },
 
   async get(storage, relPath, options = {}) {
@@ -416,4 +265,8 @@ export const createQuarkOpenDriver = ({ client }) => ({
     };
   },
 
+  renew: {
+    intervalMs: 2 * 60 * 60 * 1000,
+    run: (storage) => refreshTokenOnline(client, storage),
+  },
 });

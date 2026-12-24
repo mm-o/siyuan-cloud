@@ -1,7 +1,6 @@
 import { normalizePath } from "../../model/path.js";
 import {
   basenameOf,
-  dirnameOf,
   parseTime,
   rawDownloadUrl,
 } from "../common.js";
@@ -200,23 +199,6 @@ const linkFor = async (client, storage, file) => {
   return redirected.replace(/^http:\/\//, "https://");
 };
 
-const batchTask = async (client, storage, type, targetFolderId, files) => {
-  const taskInfos = files.map((file) => ({
-    fileId: String(file.id || ""),
-    fileName: file.name || "",
-    isFolder: file.is_dir ? 1 : 0,
-  }));
-  await request189(client, storage, "https://cloud.189.cn/api/open/batch/createBatchTask.action", {
-    body: formBody({
-      type,
-      targetFolderId: targetFolderId || "",
-      taskInfos,
-    }),
-    contentType: "application/x-www-form-urlencoded",
-    method: "POST",
-  });
-};
-
 export const create189CloudDriver = ({ client }) => ({
   async verify(storage, verify) {
     if (verify?.type !== "sms") throw new Error("unsupported 189Cloud verify type");
@@ -237,11 +219,7 @@ export const create189CloudDriver = ({ client }) => ({
       content,
       total: content.length,
       readme: "",
-      header: "",
-      write: true,
-      provider: "189Cloud",
-      direct_upload_tools: [],
-    };
+      header: "",      provider: "189Cloud",    };
   },
 
   async get(storage, relPath, options = {}) {
@@ -271,5 +249,10 @@ export const create189CloudDriver = ({ client }) => ({
         content_length: Number(file.size || 0),
       },
     };
+  },
+
+  renew: {
+    intervalMs: 6 * 60 * 60 * 1000,
+    run: (storage) => request189(client, storage, "https://cloud.189.cn/api/portal/getUserSizeInfo.action", { allowRelogin: true }),
   },
 });

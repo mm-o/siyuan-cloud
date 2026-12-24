@@ -338,14 +338,10 @@ export const create115ShareDriver = ({ client }) => ({
     const content = (await listByParent(client, storage, itemId(dir)))
       .map((file) => fileToObj(file, normalizePath(relPath + "/" + itemName(file)), storage));
     return {
-      content,
-      direct_upload_tools: [],
-      header: "",
+      content,      header: "",
       provider: "115 Share",
       readme: "",
-      total: content.length,
-      write: false,
-    };
+      total: content.length,    };
   },
 
   async get(storage, relPath) {

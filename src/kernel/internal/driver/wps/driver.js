@@ -1,4 +1,4 @@
-import { basenameOf, createStorageCache, dirnameOf, parseTime } from "../common.js";
+import { createStorageCache, parseTime } from "../common.js";
 import { remoteJsonWithMeta } from "../http.js";
 
 const ENDPOINT_BUSINESS = "https://365.kdocs.cn";
@@ -240,27 +240,6 @@ const downloadLink = async (client, storage, node) => {
   });
 };
 
-const doJSON = async (client, storage, method, path, body, retryDuplicated = false) => {
-  const resp = await requestWps(client, storage, driveUrl(storage, path), {
-    body,
-    json: true,
-    method,
-    retryDuplicated,
-  });
-  cache.clear(storage);
-  return resp;
-};
-
-const parentInfo = async (client, storage, relPath) => {
-  const parent = await resolveNode(client, storage, dirnameOf(relPath));
-  if (parent.wps?.kind !== "group" && parent.wps?.kind !== "folder") throw new Error("not support");
-  return {
-    groupID: Number(parent.wps.group_id || 0),
-    parentID: parent.wps?.kind === "folder" && parent.wps?.has_file ? Number(parent.wps.file_id || 0) : 0,
-    parent,
-  };
-};
-
 export const createWpsDriver = ({ client }) => ({
   async test(storage) {
     await ensureLogin(client, storage);
@@ -276,9 +255,7 @@ export const createWpsDriver = ({ client }) => ({
       total: content.length,
       readme: "",
       header: "",
-      write: true,
       provider: "WPS",
-      direct_upload_tools: [],
     };
   },
 
@@ -334,4 +311,11 @@ export const createWpsDriver = ({ client }) => ({
     };
   },
 
+  renew: {
+    intervalMs: 6 * 60 * 60 * 1000,
+    run: async (storage) => {
+      delete storage.__wpsLogin;
+      await ensureLogin(client, storage);
+    },
+  },
 });

@@ -1,8 +1,6 @@
-import { OPENLIST_VERSION } from "./internal/conf/const.js";
 import {
   base64ToArrayBuffer,
   failure,
-  jsonResponse,
   pageResp,
   rawResponse,
   redirectResponse,
@@ -20,6 +18,7 @@ import {
 } from "./internal/model/setting.js";
 import { driverInfoMap } from "./internal/driver/info.js";
 import { createDriverRuntime } from "./internal/driver/registry.js";
+import { normalizeAdditionCredentials } from "./internal/driver/common.js";
 import { settingMeta } from "./internal/bootstrap/data/settings.js";
 import { defaultState } from "./internal/bootstrap/data/state.js";
 import { createVirtualFs } from "./internal/fs/virtual.js";
@@ -29,7 +28,6 @@ import {
   ensureSearchState,
 } from "./internal/search/index.js";
 import {
-  loadConfigState,
   loadState as loadStoredState,
   saveState as saveStoredState,
 } from "./internal/state.js";
@@ -288,11 +286,26 @@ import { createWebDavServer } from "./server/webdav.js";
   const saveConfigState = async () => saveState("config");
   const saveSearchState = async () => saveState("search");
 
+  const findTargetStorage = (storage) => state.storages.find((item) => item.id === storage?.id)
+    || state.storages.find((item) => item.mount_path === storage?.mount_path);
+
   const saveStorageAddition = async (storage, addition) => {
-    const target = state.storages.find((item) => item.id === storage.id)
-      || state.storages.find((item) => item.mount_path === storage.mount_path);
+    const target = findTargetStorage(storage);
     if (!target) return;
-    target.addition = JSON.stringify(addition || {});
+    const normalized = normalizeAdditionCredentials({ ...(addition || {}) });
+    target.addition = JSON.stringify(normalized);
+    delete target.addition_json;
+    target.status = "work";
+    target.modified = now();
+    await saveConfigState();
+  };
+
+  const saveStorageStatus = async (storage, status) => {
+    const target = findTargetStorage(storage);
+    if (!target) return;
+    const nextStatus = String(status || "work");
+    if (target.status === nextStatus) return;
+    target.status = nextStatus;
     target.modified = now();
     await saveConfigState();
   };
@@ -301,6 +314,7 @@ import { createWebDavServer } from "./server/webdav.js";
     client,
     getSettings: () => state.settings,
     saveStorageAddition,
+    saveStorageStatus,
     workspaceGet,
     workspaceList,
     workspacePublicUrl,
@@ -379,14 +393,6 @@ import { createWebDavServer } from "./server/webdav.js";
     }
     ensureDir("/");
     ensureSearchState(state);
-  };
-  const reloadConfigState = async () => {
-    const config = await loadConfigState({ storage: siyuan.storage });
-    if (!config) return false;
-    Object.assign(state, config);
-    ensureDir("/");
-    ensureSearchState(state);
-    return true;
   };
 
   const settingItem = (key, value, index) => {
@@ -538,7 +544,6 @@ import { createWebDavServer } from "./server/webdav.js";
       pageSlice,
       parseJson,
       queryValue,
-      reloadConfigState,
       saveState: saveConfigState,
       settingItem,
       storageResp,
@@ -582,6 +587,7 @@ import { createWebDavServer } from "./server/webdav.js";
 
   siyuan.plugin.lifecycle.onload = async () => {
     await loadState();
+    driverRuntime.syncAll(state.storages);
     await siyuan.rpc.bind("siyuan-cloud.status", async () => createStatusPayload({
       client,
       getState: () => state,
@@ -590,6 +596,7 @@ import { createWebDavServer } from "./server/webdav.js";
   };
 
   siyuan.plugin.lifecycle.onunload = async () => {
+    driverRuntime.stopAll();
     await saveState(["config", "runtime", "search"]);
     await warn("kernel plugin unloaded");
   };

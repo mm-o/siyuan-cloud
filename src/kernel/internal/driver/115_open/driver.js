@@ -2,12 +2,12 @@ import { normalizePath } from "../../model/path.js";
 import {
   basenameOf,
   createStorageCache,
-  dirnameOf,
   numberValue,
   parseTime,
   persistAddition,
   rawDownloadUrl,
   userAgentFromOptions,
+  withRefreshLock,
 } from "../common.js";
 import { remoteJson } from "../http.js";
 
@@ -17,7 +17,6 @@ const UA = "Mozilla/5.0 (Macintosh; Apple macOS 26_1_0) AppleWebKit/537.36 (KHTM
 const MAX_PAGE_SIZE = 1150;
 const cache = createStorageCache();
 const limiterState = new WeakMap();
-const refreshPromises = new WeakMap();
 
 const formBody = (data) => new URLSearchParams(Object.entries(data)
   .filter(([, value]) => value !== undefined && value !== null && value !== "")
@@ -68,14 +67,8 @@ const doRefreshToken = async (client, storage, previousRefreshToken = "") => {
   return resp.access_token;
 };
 
-const refreshToken = async (client, storage, previousRefreshToken = "") => {
-  const existing = refreshPromises.get(storage);
-  if (existing) return existing;
-  const promise = doRefreshToken(client, storage, previousRefreshToken)
-    .finally(() => refreshPromises.delete(storage));
-  refreshPromises.set(storage, promise);
-  return promise;
-};
+const refreshToken = (client, storage, previousRefreshToken = "") =>
+  withRefreshLock(storage, () => doRefreshToken(client, storage, previousRefreshToken));
 
 const request115Open = async (client, storage, pathname, {
   body,
@@ -237,12 +230,6 @@ const linkFor = async (client, storage, file, userAgent) => {
   };
 };
 
-const manage = async (client, storage, pathname, body) => {
-  await waitLimit(storage);
-  await request115Open(client, storage, pathname, { body, method: "POST" });
-  cache.clear(storage);
-};
-
 export const create115OpenDriver = ({ client }) => ({
   async test(storage) {
     const user = await request115Open(client, storage, "/open/user/info");
@@ -254,14 +241,10 @@ export const create115OpenDriver = ({ client }) => ({
     const content = (await listByParent(client, storage, fileIdOf(dir)))
       .map((file) => fileToObj(file, normalizePath(relPath + "/" + fileNameOf(file)), storage));
     return {
-      content,
-      direct_upload_tools: [],
-      header: "",
+      content,      header: "",
       provider: "115 Open",
       readme: "",
-      total: content.length,
-      write: true,
-    };
+      total: content.length,    };
   },
 
   async get(storage, relPath) {
@@ -293,5 +276,10 @@ export const create115OpenDriver = ({ client }) => ({
       used_space: used,
       free_space: Math.max(0, total - used),
     };
+  },
+
+  renew: {
+    intervalMs: 90 * 60 * 1000,
+    run: (storage) => refreshToken(client, storage),
   },
 });

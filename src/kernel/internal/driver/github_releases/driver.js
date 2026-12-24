@@ -205,9 +205,7 @@ export const createGitHubReleasesDriver = ({ client }) => {
         total: content.length,
         readme: "",
         header: "",
-        write: false,
         provider: "GitHub Releases",
-        direct_upload_tools: [],
       };
     },
 

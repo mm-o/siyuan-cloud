@@ -1,8 +1,6 @@
-import { basename, dirname, normalizePath } from "../../model/path.js";
-import {
-  forwardProxy,
-  remoteJson,
-} from "../http.js";
+import { basename, normalizePath } from "../../model/path.js";
+import { persistAddition, withRefreshLock } from "../common.js";
+import { remoteJson } from "../http.js";
 
 const hosts = {
   global: {
@@ -46,49 +44,6 @@ const rootedPath = (addition, relPath) => {
   return normalizePath(root + "/" + normalizePath(relPath || "/"));
 };
 
-const base64ToBytes = (value) => {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  const clean = String(value || "").replace(/[\r\n\s]/g, "");
-  const out = [];
-  for (let i = 0; i < clean.length; i += 4) {
-    const a = chars.indexOf(clean[i]);
-    const b = chars.indexOf(clean[i + 1]);
-    const c = clean[i + 2] === "=" ? -1 : chars.indexOf(clean[i + 2]);
-    const d = clean[i + 3] === "=" ? -1 : chars.indexOf(clean[i + 3]);
-    if (a < 0 || b < 0) continue;
-    out.push((a << 2) | (b >> 4));
-    if (c >= 0) out.push(((b & 15) << 4) | (c >> 2));
-    if (d >= 0) out.push(((c & 3) << 6) | d);
-  }
-  return Uint8Array.from(out);
-};
-
-const bytesToBase64 = (bytes) => {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 3) {
-    const a = bytes[i];
-    const b = bytes[i + 1];
-    const c = bytes[i + 2];
-    out += chars[a >> 2];
-    out += chars[((a & 3) << 4) | ((b || 0) >> 4)];
-    out += i + 1 < bytes.length ? chars[((b & 15) << 2) | ((c || 0) >> 6)] : "=";
-    out += i + 2 < bytes.length ? chars[c & 63] : "=";
-  }
-  return out;
-};
-
-const utf8Bytes = (value) => {
-  const text = unescape(encodeURIComponent(String(value || "")));
-  const out = new Uint8Array(text.length);
-  for (let i = 0; i < text.length; i += 1) out[i] = text.charCodeAt(i);
-  return out;
-};
-
-const uploadBytes = (content, options = {}) => options.bodyEncoding === "base64"
-  ? base64ToBytes(content || "")
-  : utf8Bytes(content || "");
-
 const metaUrl = (addition, relPath) => {
   const host = hostFor(addition);
   const path = encodePath(rootedPath(addition, relPath));
@@ -100,56 +55,6 @@ const metaUrl = (addition, relPath) => {
   }
   if (path === "/") return `${host.api}/v1.0/me/drive/root`;
   return `${host.api}/v1.0/me/drive/root:${path}:`;
-};
-
-const chunkSizeOf = (addition) => Math.max(1, Number(addition.chunk_size || addition.ChunkSize || 5)) * 1024 * 1024;
-
-const metadataFromOptions = (options = {}) => {
-  const fileSystemInfo = {};
-  const modified = options.mtime || options.modified;
-  const created = options.ctime || options.created;
-  if (modified) fileSystemInfo.lastModifiedDateTime = new Date(modified).toISOString();
-  if (created) fileSystemInfo.createdDateTime = new Date(created).toISOString();
-  return { fileSystemInfo };
-};
-
-const updateMetadata = async (client, storage, relPath, options = {}) => {
-  const metadata = metadataFromOptions(options);
-  if (!Object.keys(metadata.fileSystemInfo).length) return;
-  await requestGraph(client, storage, metaUrl(storage.addition_json, relPath), {
-    body: metadata,
-    method: "PATCH",
-  });
-};
-
-const createUploadSession = async (client, storage, relPath, metadata) => {
-  const payload = await requestGraph(client, storage, `${metaUrl(storage.addition_json, relPath)}/createUploadSession`, {
-    body: { item: metadata },
-    method: "POST",
-  });
-  const uploadUrl = payload?.uploadUrl || "";
-  if (!uploadUrl) throw new Error("failed to get upload URL from response");
-  return uploadUrl;
-};
-
-const uploadSessionBytes = async (client, uploadUrl, bytes, chunkSize) => {
-  for (let start = 0; start < bytes.length; start += chunkSize) {
-    const end = Math.min(start + chunkSize, bytes.length);
-    const chunk = bytes.slice(start, end);
-    await forwardProxy(client, uploadUrl, {
-      allowErrorStatus: false,
-      body: bytesToBase64(chunk),
-      contentType: "application/octet-stream",
-      headers: {
-        "Content-Length": String(chunk.length),
-        "Content-Range": `bytes ${start}-${end - 1}/${bytes.length}`,
-      },
-      method: "PUT",
-      payloadEncoding: "base64",
-      responseEncoding: "text",
-      timeout: 30000,
-    });
-  }
 };
 
 const tokenUrl = (addition) => `${hostFor(addition).oauth}/common/oauth2/v2.0/token`;
@@ -164,11 +69,7 @@ const checkGraph = (payload) => {
   return payload;
 };
 
-const saveDriverStorage = async (storage) => {
-  if (storage?.saveDriverStorage) await storage.saveDriverStorage(storage.addition_json);
-};
-
-const refreshToken = async (client, storage) => {
+const refreshToken = (client, storage) => withRefreshLock(storage, async () => {
   const addition = storage.addition_json || storage;
   const useOnlineApi = boolValue(addition.use_online_api ?? addition.UseOnlineAPI, true);
   const apiAddress = addition.api_url_address || addition.APIAddress || "https://api.oplist.org/onedrive/renewapi";
@@ -184,7 +85,7 @@ const refreshToken = async (client, storage) => {
     }
     addition.refresh_token = resp.refresh_token;
     addition.access_token = resp.access_token;
-    await saveDriverStorage(storage);
+    await persistAddition(storage);
     return addition.access_token;
   }
 
@@ -206,9 +107,9 @@ const refreshToken = async (client, storage) => {
   if (!resp.refresh_token || !resp.access_token) throw new Error("empty token returned from Microsoft Graph");
   addition.refresh_token = resp.refresh_token;
   addition.access_token = resp.access_token;
-  await saveDriverStorage(storage);
+  await persistAddition(storage);
   return addition.access_token;
-};
+});
 
 const requestGraph = async (client, storage, url, {
   body,
@@ -295,11 +196,7 @@ export const createOneDriveDriver = ({ client }) => ({
       content,
       total: content.length,
       readme: "",
-      header: "",
-      write: true,
-      provider: "Onedrive",
-      direct_upload_tools: boolValue(additionValue(storage.addition_json, "enable_direct_upload", "EnableDirectUpload")) ? ["HttpDirect"] : [],
-    };
+      header: "",      provider: "Onedrive",    };
   },
 
   async get(storage, relPath) {
@@ -341,5 +238,20 @@ export const createOneDriveDriver = ({ client }) => ({
       used_space: used,
       free_space: Math.max(0, total - used),
     };
+  },
+
+  async test(storage) {
+    await refreshToken(client, storage);
+    const drive = await requestGraph(client, storage, driveUrl(storage.addition_json));
+    return {
+      ok: true,
+      addition: storage.addition_json,
+      user: { nickname: drive?.owner?.user?.displayName || drive?.name || "" },
+    };
+  },
+
+  renew: {
+    intervalMs: 45 * 60 * 1000,
+    run: (storage) => refreshToken(client, storage),
   },
 });

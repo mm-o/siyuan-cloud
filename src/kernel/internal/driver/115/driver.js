@@ -1,4 +1,4 @@
-import { basename, normalizePath } from "../../model/path.js";
+import { normalizePath } from "../../model/path.js";
 import { rawDownloadUrl, userAgentFromOptions } from "../common.js";
 import { remoteJsonWithMeta } from "../http.js";
 import { clearQrKeys, runQrLogin } from "../qr.js";
@@ -6,11 +6,6 @@ import { decode115, encode115, generateKey } from "./m115.js";
 
 const API_LOGIN_CHECK = "https://passportapi.115.com/app/1.0/web/1.0/check/sso";
 const API_FILE_LIST = "https://webapi.115.com/files";
-const API_DIR_ADD = "https://webapi.115.com/files/add";
-const API_FILE_DELETE = "https://webapi.115.com/rb/delete";
-const API_FILE_MOVE = "https://webapi.115.com/files/move";
-const API_FILE_COPY = "https://webapi.115.com/files/copy";
-const API_FILE_RENAME = "https://webapi.115.com/files/batch_rename";
 const API_FILE_INDEX_INFO = "https://webapi.115.com/files/index_info";
 const API_FILE_INFO = "https://webapi.115.com/files/get_info";
 const API_DOWNLOAD_URL = "https://proapi.115.com/app/chrome/downurl";
@@ -407,14 +402,10 @@ export const create115Driver = ({ client }) => ({
     const content = (await listById(client, storage, dirId))
       .map((item) => fileToObj(item, normalizePath(relPath + "/" + String(nameOf(item))), storage));
     return {
-      content,
-      direct_upload_tools: [],
-      header: "",
+      content,      header: "",
       provider: "115 Cloud",
       readme: "",
-      total: content.length,
-      write: true,
-    };
+      total: content.length,    };
   },
 
   async get(storage, relPath) {
@@ -463,5 +454,13 @@ export const create115Driver = ({ client }) => ({
       used_space: used,
       free_space: Math.max(0, total - used),
     };
+  },
+
+  renew: {
+    intervalMs: 6 * 60 * 60 * 1000,
+    run: async (storage) => {
+      await ensureLogin(client, storage);
+      await requestJson(client, storage, API_FILE_INDEX_INFO);
+    },
   },
 });

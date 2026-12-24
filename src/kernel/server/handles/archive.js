@@ -26,16 +26,7 @@ const parseArchiveRequest = async (request, parseJson) => {
   return parseJson(request);
 };
 
-const requestArchivePass = (req = {}) => req.archive_pass || req.archivePass || req.pass || "";
 const rawArchiveUrl = (path) => `/plugin/private/siyuan-cloud/ae${normalizePath(path)}`;
-
-const relativeArchivePath = (archivePath, innerPath) => {
-  const inner = String(innerPath || "").replace(/^\/+|\/+$/g, "");
-  const path = String(archivePath || "");
-  if (!inner) return path;
-  if (path === inner) return basename(path);
-  return path.startsWith(`${inner}/`) ? path.slice(inner.length + 1) : path;
-};
 
 const mimeType = (name) => {
   const ext = String(name || "").toLowerCase().split(".").pop() || "";

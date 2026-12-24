@@ -49,7 +49,47 @@ export const userAgentFromOptions = (options = {}, fallback = "") =>
   || headerValue(options.headers, "User-Agent")
   || fallback;
 
+const CREDENTIAL_ALIASES = [
+  ["access_token", "AccessToken"],
+  ["refresh_token", "RefreshToken"],
+  ["cookie", "Cookie"],
+  ["token", "Token"],
+  ["session_key", "SessionKey"],
+  ["session_secret", "SessionSecret"],
+  ["family_session_key", "FamilySessionKey"],
+  ["family_session_secret", "FamilySessionSecret"],
+];
+
+export const normalizeAdditionCredentials = (addition = {}) => {
+  if (!addition || typeof addition !== "object") return {};
+  for (const [lower, upper] of CREDENTIAL_ALIASES) {
+    if (addition[lower] === undefined && addition[upper] !== undefined) {
+      addition[lower] = addition[upper];
+    }
+    if (upper in addition) delete addition[upper];
+  }
+  return addition;
+};
+
+const refreshLocks = new Map();
+
+export const withRefreshLock = (storage, run) => {
+  const key = storage?.id
+    ? `id:${storage.id}`
+    : `mount:${storage?.driver || ""}:${storage?.mount_path || "default"}`;
+  const existing = refreshLocks.get(key);
+  if (existing) return existing;
+  const promise = Promise.resolve()
+    .then(run)
+    .finally(() => {
+      if (refreshLocks.get(key) === promise) refreshLocks.delete(key);
+    });
+  refreshLocks.set(key, promise);
+  return promise;
+};
+
 export const persistAddition = async (storage) => {
+  if (storage?.addition_json) normalizeAdditionCredentials(storage.addition_json);
   if (storage?.saveDriverStorage) await storage.saveDriverStorage(storage.addition_json);
 };
 

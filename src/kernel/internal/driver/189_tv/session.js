@@ -1,7 +1,6 @@
 import { normalizePath } from "../../model/path.js";
 import {
   basenameOf,
-  dirnameOf,
   parseTime,
   persistAddition,
   rawDownloadUrl,
@@ -445,33 +444,6 @@ const linkFor = async (client, storage, file) => {
   return (await resolveRedirect(client, downloadUrl)).replace(/^http:\/\//, "https://");
 };
 
-const formBody = (data) => new URLSearchParams(
-  Object.entries(data)
-    .filter(([, value]) => value !== undefined && value !== null && value !== "")
-    .map(([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value)]),
-).toString();
-
-const batchTask = async (client, storage, type, targetFolderId, files, other = {}) => {
-  const addition = storage.addition_json;
-  const isFamily = familyMode(addition);
-  const taskInfos = files.map((file) => ({
-    fileId: String(file.id || ""),
-    fileName: file.name || "",
-    isFolder: file.is_dir ? 1 : 0,
-  }));
-  await request189Session(client, storage, `${API_URL}/batch/createBatchTask.action`, {
-    body: formBody({
-      type,
-      targetFolderId,
-      familyId: isFamily ? familyId(addition) : undefined,
-      taskInfos,
-      ...other,
-    }),
-    isFamily,
-    method: "POST",
-  });
-};
-
 export const create189SessionDriver = ({ client, provider }) => ({
   async test(storage) {
     await loginTvByQrCode(client, storage);
@@ -487,11 +459,7 @@ export const create189SessionDriver = ({ client, provider }) => ({
       content,
       total: content.length,
       readme: "",
-      header: "",
-      write: true,
-      provider,
-      direct_upload_tools: [],
-    };
+      header: "",      provider,    };
   },
 
   async get(storage, relPath, options = {}) {
@@ -516,5 +484,10 @@ export const create189SessionDriver = ({ client, provider }) => ({
         content_length: Number(file.size || 0),
       },
     };
+  },
+
+  renew: {
+    intervalMs: 6 * 60 * 60 * 1000,
+    run: (storage) => refreshTvSession(client, storage),
   },
 });

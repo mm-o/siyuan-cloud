@@ -4,6 +4,7 @@ import {
   success,
 } from "../common/response.js";
 import { normalizePath } from "../../internal/model/path.js";
+import { normalizeAdditionCredentials } from "../../internal/driver/common.js";
 import { defaultSettings } from "../../internal/bootstrap/data/settings.js";
 import {
   driverInfoMap,
@@ -18,7 +19,6 @@ export const createAdminHandlers = ({
   pageSlice,
   parseJson,
   queryValue,
-  reloadConfigState,
   saveState,
   settingItem,
   storageResp,
@@ -30,13 +30,15 @@ export const createAdminHandlers = ({
       return true;
     },
   });
-  const refreshConfig = async () => {
-    await reloadConfigState?.();
-  };
+  const LIVE_CREDENTIAL_KEYS = ["access_token", "refresh_token", "cookie", "token", "session_key", "session_secret", "family_session_key", "family_session_secret"];
   const storageAddition = (reqAddition, currentAddition = "{}") => {
-    if (typeof reqAddition === "string") return reqAddition;
-    if (reqAddition !== undefined) return JSON.stringify(reqAddition || {});
-    return currentAddition || "{}";
+    const current = normalizeAdditionCredentials(parseAddition(currentAddition));
+    if (reqAddition === undefined) return JSON.stringify(current);
+    const incoming = normalizeAdditionCredentials(parseAddition(reqAddition));
+    for (const key of LIVE_CREDENTIAL_KEYS) {
+      if (!incoming[key] && current[key]) incoming[key] = current[key];
+    }
+    return JSON.stringify(incoming);
   };
   const exportConfig = () => ({
     version: 1,
@@ -123,17 +125,12 @@ export const createAdminHandlers = ({
   };
 
   return {
-    "GET /api/admin/storage/list": async (request) => {
-      await refreshConfig();
-      return jsonResponse(success(pageSlice(state.storages.map(storageResp), request)));
-    },
+    "GET /api/admin/storage/list": async (request) => jsonResponse(success(pageSlice(state.storages.map(storageResp), request))),
     "GET /api/admin/storage/get": async (request) => {
-      await refreshConfig();
       const id = Number(queryValue(request, "id") || 1);
       return jsonResponse(success(storageResp(state.storages.find((item) => item.id === id) || state.storages[0])));
     },
     "POST /api/admin/storage/create": async (request) => {
-      await refreshConfig();
       const req = await parseJson(request);
       const id = Math.max(0, ...state.storages.map((item) => item.id || 0)) + 1;
       const mountPath = normalizePath(req.mount_path || req.mountPath || `/mount-${id}`);
@@ -156,10 +153,10 @@ export const createAdminHandlers = ({
       };
       state.storages.push(storage);
       await saveState();
+      driverRuntime?.syncStorage?.(storage);
       return jsonResponse(success({ id }));
     },
     "POST /api/admin/storage/update": async (request) => {
-      await refreshConfig();
       const req = await parseJson(request);
       const storage = state.storages.find((item) => item.id === Number(req.id));
       if (!storage) return jsonResponse(failure("storage not found", 404));
@@ -175,19 +172,20 @@ export const createAdminHandlers = ({
         modified: now(),
         ...proxyDefaults(req.driver || storage.driver, { ...storage, ...req }),
       });
+      delete storage.addition_json;
       await saveState();
+      driverRuntime?.syncStorage?.(storage);
       return jsonResponse(success());
     },
     "POST /api/admin/storage/delete": async (request) => {
-      await refreshConfig();
       const req = await parseJson(request);
       const id = Number(queryValue(request, "id") || req.id);
       state.storages = state.storages.filter((item) => item.id !== id);
+      driverRuntime?.dropStorage?.(id);
       await saveState();
       return jsonResponse(success());
     },
     "POST /api/admin/storage/enable": async (request) => {
-      await refreshConfig();
       const req = await parseJson(request);
       const storage = state.storages.find((item) => item.id === Number(req.id));
       if (!storage) return jsonResponse(failure("storage not found", 404));
@@ -195,20 +193,30 @@ export const createAdminHandlers = ({
       storage.status = "work";
       storage.modified = now();
       await saveState();
+      driverRuntime?.syncStorage?.(storage);
       return jsonResponse(success());
     },
     "POST /api/admin/storage/disable": async (request) => {
-      await refreshConfig();
       const req = await parseJson(request);
       const storage = state.storages.find((item) => item.id === Number(req.id));
       if (!storage) return jsonResponse(failure("storage not found", 404));
       storage.disabled = true;
       storage.status = "disabled";
       storage.modified = now();
+      driverRuntime?.dropStorage?.(storage.id);
       await saveState();
       return jsonResponse(success());
     },
-    "POST /api/admin/storage/load_all": async () => jsonResponse(success()),
+    "POST /api/admin/storage/load_all": async () => {
+      driverRuntime?.syncAll?.(state.storages);
+      const results = [];
+      for (const storage of state.storages) {
+        if (!storage.disabled && driverRuntime?.renewStorage) {
+          results.push({ id: storage.id, ...(await driverRuntime.renewStorage(storage)) });
+        }
+      }
+      return jsonResponse(success({ renewed: results }));
+    },
     "GET /api/admin/config/export": async () => jsonResponse(success(exportConfig())),
     "POST /api/admin/config/import": async (request) => {
       const req = await parseJson(request);
@@ -222,6 +230,7 @@ export const createAdminHandlers = ({
         state.storages = asArray(payload.storages).map(normalizeStorageForImport).filter((storage) => !isLegacyKernelStorage(storage));
       }
       await saveState();
+      driverRuntime?.syncAll?.(state.storages);
       return jsonResponse(success({
         storages: state.storages.length,
       }));

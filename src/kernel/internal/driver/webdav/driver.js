@@ -1,4 +1,4 @@
-import { basename, dirname, normalizePath } from "../../model/path.js";
+import { basename, normalizePath } from "../../model/path.js";
 import {
   basicAuth,
   forwardProxy,
@@ -115,40 +115,6 @@ const link = (storage, path) => ({
   header: requestHeaders(storage.addition_json),
 });
 
-const mkdirAll = async (client, storage, path) => {
-  await request(client, storage, fixSlash(fullPath(storage, path)), { method: "MKCOL" });
-};
-
-const copyMove = (client, storage, method, oldPath, newPath) =>
-  request(client, storage, fullPath(storage, oldPath), {
-    headers: {
-      Destination: requestUrl(storage, fullPath(storage, newPath)),
-      Overwrite: "T",
-    },
-    method,
-  });
-
-const renamePath = (client, storage, oldPath, newPath) => copyMove(client, storage, "MOVE", oldPath, newPath);
-const copyPath = (client, storage, oldPath, newPath) => copyMove(client, storage, "COPY", oldPath, newPath);
-
-const removeAll = async (client, storage, path) => {
-  await request(client, storage, fullPath(storage, path), { method: "DELETE" });
-};
-
-const writeStream = (client, storage, path, content, mime, options = {}) => {
-  const body = content || "";
-  return request(client, storage, fullPath(storage, path), {
-    body,
-    contentType: mime || "application/octet-stream",
-    headers: {
-      "Content-Length": String(options.size || (options.bodyEncoding === "base64" ? 0 : String(body).length)),
-      "Content-Type": mime || "application/octet-stream",
-    },
-    method: "PUT",
-    payloadEncoding: options.bodyEncoding === "base64" ? "base64" : undefined,
-  });
-};
-
 export const createWebDavDriver = ({ client }) => ({
   async list(storage, relPath) {
     const content = await readDir(client, storage, relPath);
@@ -156,11 +122,7 @@ export const createWebDavDriver = ({ client }) => ({
       content,
       total: content.length,
       readme: "",
-      header: "",
-      write: true,
-      provider: "WebDav",
-      direct_upload_tools: [],
-    };
+      header: "",      provider: "WebDav",    };
   },
   async get(storage, relPath) {
     const info = await stat(client, storage, relPath);

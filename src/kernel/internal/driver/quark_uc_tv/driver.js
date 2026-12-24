@@ -1,10 +1,10 @@
 import { normalizePath } from "../../model/path.js";
 import {
   basenameOf,
-  boolValue,
   createStorageCache,
   parseTime,
   persistAddition,
+  withRefreshLock,
 } from "../common.js";
 import { sha256Hex } from "../aws4.js";
 import { remoteJson } from "../http.js";
@@ -87,7 +87,7 @@ const commonQuery = (storage, conf, sign) => ({
   channel: conf.channel,
 });
 
-const refreshTokenByTV = async (client, storage, code, isRefresh) => {
+const refreshTokenByTV = (client, storage, code, isRefresh) => withRefreshLock(storage, async () => {
   const conf = confFor(storage);
   const sign = await generateReqSign(storage, "POST", "/token", conf.signKey);
   const body = {
@@ -105,9 +105,10 @@ const refreshTokenByTV = async (client, storage, code, isRefresh) => {
   const data = resp?.data || {};
   if (!data.refresh_token) throw new Error("refresh token is empty");
   storage.addition_json.refresh_token = data.refresh_token;
+  if (data.access_token) storage.addition_json.access_token = data.access_token;
   accessTokenCache.set(storageKey(storage), data.access_token || "");
   await persistAddition(storage);
-};
+});
 
 const requestQuarkTV = async (client, storage, pathname, {
   method = "GET",
@@ -389,11 +390,7 @@ export const createQuarkUCTVDriver = ({ client }) => ({
       content,
       total: content.length,
       readme: "",
-      header: "",
-      write: false,
-      provider: storage.driver || "QuarkTV",
-      direct_upload_tools: [],
-    };
+      header: "",      provider: storage.driver || "QuarkTV",    };
   },
 
   async get(storage, relPath, options = {}) {
@@ -438,4 +435,8 @@ export const createQuarkUCTVDriver = ({ client }) => ({
     };
   },
 
+  renew: {
+    intervalMs: 2 * 60 * 60 * 1000,
+    run: (storage) => refreshTokenByTV(client, storage, storage.addition_json.refresh_token || "", true),
+  },
 });
