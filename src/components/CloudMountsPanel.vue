@@ -9,6 +9,7 @@
       </div>
       <div class="fn__flex" style="align-items:center;gap:8px;flex-shrink:0">
         <button class="b3-button b3-button--outline" type="button" :disabled="renewing" @click="renewAll">
+          <svg v-if="renewing" class="ol-spin" style="width:13px;height:13px;margin-right:4px;vertical-align:-2px"><use xlink:href="#iconOpenListRefreshCw" /></svg>
           {{ dock.t('renewAllMounts') }}
         </button>
         <button class="b3-button b3-button--text" type="button" @click="openAdd">
@@ -17,7 +18,24 @@
       </div>
     </div>
 
-    <div v-if="dock.verifyStorages.value.length" class="b3-cards ol-hub-mounts__grid">
+    <Transition name="ol-panel" mode="out-in">
+    <div v-if="initialLoading" key="mounts-loading" class="b3-cards ol-hub-mounts__grid">
+      <div v-for="n in 3" :key="n" class="b3-card ol-hub-card ol-hub-card--skel">
+        <div class="fn__flex" style="align-items:center;gap:10px">
+          <span class="ol-shimmer" style="width:24px;height:24px;border-radius:6px;flex-shrink:0" />
+          <div class="fn__flex-column fn__flex-1" style="gap:6px">
+            <span class="ol-shimmer" style="width:48%;height:13px;border-radius:4px" />
+            <span class="ol-shimmer" style="width:72%;height:11px;border-radius:4px" />
+          </div>
+        </div>
+        <div class="ol-hub-card__foot">
+          <span class="ol-shimmer" style="width:56px;height:24px;border-radius:4px" />
+          <span class="ol-shimmer" style="width:56px;height:24px;border-radius:4px" />
+        </div>
+      </div>
+    </div>
+
+    <div v-else-if="dock.verifyStorages.value.length" key="mounts-grid" class="b3-cards ol-hub-mounts__grid">
       <div v-for="item in dock.verifyStorages.value" :key="item.id || item.mount_path" class="b3-card ol-hub-card">
         <div class="fn__flex" style="align-items:flex-start;justify-content:space-between;gap:8px">
           <div class="fn__flex" style="align-items:center;gap:10px;min-width:0">
@@ -75,12 +93,13 @@
       </div>
     </div>
 
-    <div v-else class="ol-hub-mounts__empty">
+    <div v-else key="mounts-empty" class="ol-hub-mounts__empty">
       <div class="ft__secondary">{{ dock.t('noMountsYet') }}</div>
       <button class="b3-button b3-button--outline" type="button" @click="openAdd">
         {{ dock.t('mountAdd') }}
       </button>
     </div>
+    </Transition>
   </div>
 </template>
 
@@ -101,6 +120,7 @@ const emit = defineEmits<{
 const plugin = usePlugin()
 const dock = useDock(plugin)
 const renewing = ref(false)
+const initialLoading = ref(true)
 
 const healthyCount = computed(() => dock.verifyStorages.value.filter(item => !item.disabled && isHealthy(item)).length)
 
@@ -171,7 +191,12 @@ function onExternalChanged() {
   void dock.refreshMounts()
 }
 
-onMounted(() => window.addEventListener('siyuan-cloud:changed', onExternalChanged))
+onMounted(() => {
+  window.addEventListener('siyuan-cloud:changed', onExternalChanged)
+  void dock.refreshMounts().finally(() => {
+    initialLoading.value = false
+  })
+})
 onBeforeUnmount(() => window.removeEventListener('siyuan-cloud:changed', onExternalChanged))
 </script>
 
@@ -180,8 +205,9 @@ onBeforeUnmount(() => window.removeEventListener('siyuan-cloud:changed', onExter
 .ol-hub-mounts__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--b3-border-color); flex-wrap: wrap; }
 .ol-hub-mounts__title { font-size: 15px; font-weight: 600; color: var(--b3-theme-on-background); margin-bottom: 2px; }
 .ol-hub-mounts__grid { margin: 0; }
-.ol-hub-card { flex-direction: column; gap: 10px; padding: 14px 16px; cursor: default; box-sizing: border-box; }
-.ol-hub-card:hover { background-color: var(--b3-theme-surface); }
+.ol-hub-card { flex-direction: column; gap: 10px; padding: 14px 16px; cursor: default; box-sizing: border-box; transition: border-color var(--ol-t-base) var(--ol-ease), background-color var(--ol-t-base) var(--ol-ease), box-shadow var(--ol-t-base) var(--ol-ease), transform var(--ol-t-base) var(--ol-ease); }
+.ol-hub-card:hover { background-color: var(--b3-theme-surface); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06); transform: translateY(-1px); }
+.ol-hub-card--skel { pointer-events: none; }
 .ol-hub-card__ico { width: 24px; height: 24px; flex-shrink: 0; color: var(--b3-theme-primary); }
 .ol-hub-card__name { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ol-hub-card__err { line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }

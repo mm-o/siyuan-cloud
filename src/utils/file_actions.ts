@@ -3,6 +3,11 @@ import {
   showMessage,
 } from 'siyuan'
 import {
+  launchExternalOpen,
+  matchExternalOpenRules,
+  type ExternalOpenRule,
+} from '@/utils/external_open'
+import {
   escapeHtml,
   itemStableUrl,
   normalizeOpenListPath,
@@ -78,6 +83,7 @@ export function openOpenListFileItemMenu(options: {
   selectOnly?: (item: OpenListFileItem) => void
   openFile: (item: OpenListFileItem) => void | Promise<void>
   copyLink: (item: OpenListFileItem, path: string) => void | Promise<void>
+  resolveUrl?: (path: string) => Promise<string>
   deleteMount?: () => void | Promise<void>
   itemPath: (item: OpenListFileItem) => string
   t: (key: string) => string
@@ -91,6 +97,40 @@ export function openOpenListFileItemMenu(options: {
     label: options.t('open'),
     click: () => options.openFile(options.item),
   })
+  if (!options.item.is_dir && options.resolveUrl) {
+    const rules = matchExternalOpenRules(options.item.name)
+    if (rules.length) {
+      const runExternal = async (rule: ExternalOpenRule) => {
+        try {
+          const url = await options.resolveUrl!(path)
+          if (!url)
+            throw new Error('Empty file URL')
+          launchExternalOpen(rule.template, url, options.item.name)
+        } catch (error) {
+          showMessage(error instanceof Error ? error.message : String(error), 3000, 'error')
+        }
+      }
+      if (rules.length <= 2) {
+        for (const rule of rules) {
+          menu.addItem({
+            icon: 'iconOpenWindow',
+            label: `${options.t('externalOpenWith')} ${rule.name}`,
+            click: () => void runExternal(rule),
+          })
+        }
+      } else {
+        menu.addItem({
+          icon: 'iconOpenWindow',
+          label: options.t('externalOpen'),
+          submenu: rules.map(rule => ({
+            icon: 'iconOpenWindow',
+            label: rule.name,
+            click: () => void runExternal(rule),
+          })),
+        })
+      }
+    }
+  }
   menu.addItem({
     icon: 'iconLink',
     label: options.t('copyLink'),

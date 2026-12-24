@@ -1,5 +1,5 @@
 import { confirm, showMessage, type Plugin } from 'siyuan'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import QRCode from 'qrcode'
 import {
   fetchOpenListJson,
@@ -7,10 +7,6 @@ import {
   openListJson,
   privateBase,
 } from '@/utils/request'
-import {
-  indexBuild,
-  indexProgress,
-} from '@/utils/api'
 import { testOpenListDirect } from '@/utils/openlist_direct'
 import { fetchKernelStatus } from '@/utils/status'
 import {
@@ -105,8 +101,6 @@ export function useDock(plugin: Plugin) {
   const driverVerifySmsCode = ref('')
   const driverVerifySmsContext = ref<Record<string, any> | null>(null)
   const driverVerifySmsRequired = ref(false)
-  const configText = ref('')
-  const externalPreviews = ref('')
   const previewModuleStatus = ref<PreviewModuleStatus>(emptyPreviewModuleStatus())
   const previewModuleStage = ref('')
   const previewRendererStateVersion = ref(0)
@@ -650,9 +644,9 @@ export function useDock(plugin: Plugin) {
   }
 
   async function editMount(item: any) {
-    const storage = item?.id ? (await fetchOpenListJson(`/api/admin/storage/get?id=${encodeURIComponent(item.id)}`)).data : item
     loadingMountEdit = true
     try {
+      const storage = item?.id ? (await fetchOpenListJson(`/api/admin/storage/get?id=${encodeURIComponent(item.id)}`)).data : item
       selectedStorageId.value = Number(storage.id)
       selectedStorage.value = storage
       verifyMountPath.value = storage.mount_path || '/'
@@ -662,6 +656,7 @@ export function useDock(plugin: Plugin) {
       syncFormFromJson()
       mountCreateOk.value = true
       mountCreateResult.value = `${t('mountEditing')}: id=${selectedStorageId.value}, path=${verifyMountPath.value}`
+      await nextTick()
     } finally {
       loadingMountEdit = false
     }
@@ -742,59 +737,14 @@ export function useDock(plugin: Plugin) {
       const payload = await fetchOpenListJson('/api/admin/driver/names')
       if (Array.isArray(payload.data) && payload.data.length)
         driverOptions.value = payload.data
+      if (loadingMountEdit || selectedStorageId.value)
+        return
       if (!driverOptions.value.includes(verifyDriver.value))
         verifyDriver.value = driverOptions.value[0] || 'SiYuanWorkspace'
-      await loadDriverInfo()
+      if (!driverInfo.value)
+        await loadDriverInfo()
     } catch {
       driverOptions.value = ['SiYuanWorkspace']
-    }
-  }
-
-  async function exportConfig() {
-    try {
-      const payload = await fetchOpenListJson('/api/admin/config/export')
-      configText.value = JSON.stringify(payload.data || {}, null, 2)
-      await navigator.clipboard?.writeText(configText.value)
-      showMessage(t('configExported'))
-    } catch (error) {
-      showMessage(error instanceof Error ? error.message : String(error), 3000, 'error')
-    }
-  }
-
-  async function importConfig() {
-    try {
-      const config = JSON.parse(configText.value || '{}')
-      const payload = await openListJson('/api/admin/config/import', { config, mode: 'replace' })
-      await refreshMounts()
-      await refreshStatus()
-      notifyChanged()
-      showMessage(`${t('configImported')}: ${JSON.stringify(payload.data || {})}`)
-    } catch (error) {
-      showMessage(error instanceof Error ? error.message : String(error), 3000, 'error')
-    }
-  }
-
-  async function loadExternalPreviews() {
-    try {
-      const payload = await fetchOpenListJson('/api/admin/setting/get?key=external_previews')
-      externalPreviews.value = payload.data?.value || '{}'
-    } catch (error) {
-      externalPreviews.value = '{}'
-      showMessage(error instanceof Error ? error.message : String(error), 3000, 'error')
-    }
-  }
-
-  async function saveExternalPreviews() {
-    try {
-      const parsed = JSON.parse(externalPreviews.value || '{}')
-      externalPreviews.value = JSON.stringify(parsed, null, 2)
-      await openListJson('/api/admin/setting/save', {
-        key: 'external_previews',
-        value: externalPreviews.value,
-      })
-      showMessage(t('externalPreviewsSaved'))
-    } catch (error) {
-      showMessage(error instanceof Error ? error.message : String(error), 3000, 'error')
     }
   }
 
@@ -1007,7 +957,6 @@ export function useDock(plugin: Plugin) {
     try {
       await loadDriverOptions()
       await loadStorageList()
-      await loadExternalPreviews()
       if (currentTab.value === 'tools')
         await refreshPreviewModules()
     } catch (error) {
@@ -1042,33 +991,7 @@ export function useDock(plugin: Plugin) {
     }
   }
 
-  async function buildIndex() {
-    try {
-      const progress = await indexProgress()
-      if (progress.code === 200 && progress.data?.is_done && Number(progress.data?.obj_count || 0) > 0) {
-        showMessage(t('indexExists'))
-        return
-      }
-      const payload = await indexBuild()
-      if (payload.code !== 200 && !(payload.code === 400 && String(payload.message || '').includes('index is running')))
-        throw new Error(payload.message || `Siyuan Cloud code ${payload.code}`)
-      showMessage(t('indexBuildStarted'))
-    } catch (error) {
-      showMessage(error instanceof Error ? error.message : String(error), 4000, 'error')
-    }
-  }
-
   const sectionActions = computed(() => ({
-    tools: [
-      { key: 'buildIndex', icon: '#iconOpenListSearch', label: t('buildIndex'), run: buildIndex },
-    ],
-    config: [
-      { key: 'export', icon: '#iconOpenListUpload', label: t('exportConfig'), run: exportConfig },
-      { key: 'import', icon: '#iconOpenListDownload', label: t('importConfig'), run: importConfig },
-    ],
-    external: [
-      { key: 'save', icon: '#iconOpenListCircleCheck', label: t('saveExternalPreviews'), run: saveExternalPreviews },
-    ],
     mounts: [
       { key: 'refresh', icon: '#iconOpenListRefreshCw', label: t('refresh'), run: () => notifyLoad(loadStorageList) },
       { key: 'help', icon: '#iconOpenListHelpCircle', label: t('mountHelp'), run: openMountHelpDoc },
@@ -1090,10 +1013,7 @@ export function useDock(plugin: Plugin) {
     if (tab === 'mounts')
       await quietLoad(loadStorageList)
     else if (tab === 'tools')
-      await quietLoad(async () => {
-        await loadExternalPreviews()
-        await refreshPreviewModules()
-      })
+      await quietLoad(refreshPreviewModules)
   })
   watch(verifyDriver, async (driver) => {
     if (loadingMountEdit)
@@ -1110,7 +1030,6 @@ export function useDock(plugin: Plugin) {
   })
 
   return {
-    configText,
     currentTab,
     dockCompactViews,
     deleteMount,
@@ -1127,7 +1046,6 @@ export function useDock(plugin: Plugin) {
     driverVerifySmsCode,
     driverVerifySmsRequired,
     exportAddition,
-    externalPreviews,
     fieldHelp,
     fieldLabel,
     fieldOptionLabel,

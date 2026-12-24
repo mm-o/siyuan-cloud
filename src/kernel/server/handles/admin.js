@@ -221,17 +221,42 @@ export const createAdminHandlers = ({
     "POST /api/admin/config/import": async (request) => {
       const req = await parseJson(request);
       const payload = req?.config || req;
-      const mode = req?.mode || "replace";
+      const mode = req?.mode === "merge" ? "merge" : "replace";
       if (!payload || typeof payload !== "object") return jsonResponse(failure("config is required", 400));
+      let settingsCount = 0;
       if (payload.settings && typeof payload.settings === "object") {
+        settingsCount = Object.keys(payload.settings).length;
         state.settings = mode === "merge" ? { ...state.settings, ...payload.settings } : { ...defaultSettings(), ...payload.settings };
       }
+      let importedStorages = 0;
       if (payload.storages) {
-        state.storages = asArray(payload.storages).map(normalizeStorageForImport).filter((storage) => !isLegacyKernelStorage(storage));
+        const incoming = asArray(payload.storages)
+          .map(normalizeStorageForImport)
+          .filter((storage) => !isLegacyKernelStorage(storage));
+        importedStorages = incoming.length;
+        if (mode === "merge") {
+          const next = state.storages.map((item) => ({ ...item }));
+          let maxId = Math.max(0, ...next.map((item) => Number(item.id || 0)));
+          for (const item of incoming) {
+            const idx = next.findIndex((existing) => normalizePath(existing.mount_path || "/") === item.mount_path);
+            if (idx >= 0) {
+              next[idx] = { ...item, id: next[idx].id };
+            } else {
+              maxId += 1;
+              next.push({ ...item, id: maxId });
+            }
+          }
+          state.storages = next;
+        } else {
+          state.storages = incoming.map((item, idx) => ({ ...item, id: idx + 1 }));
+        }
       }
       await saveState();
       driverRuntime?.syncAll?.(state.storages);
       return jsonResponse(success({
+        mode,
+        imported: importedStorages,
+        settings: settingsCount,
         storages: state.storages.length,
       }));
     },

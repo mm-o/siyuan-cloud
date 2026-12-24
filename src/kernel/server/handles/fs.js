@@ -94,13 +94,20 @@ export const createFsHandlers = ({
       if (isWorkspacePath(path)) {
         const result = await workspaceList(path, req);
         if (result.error) return jsonResponse(result.error);
+        if (!Number(req.per_page || 0) || (result.data.content || []).length >= Number(result.data.total || 0)) {
+          searchIndex?.syncDir?.(path, result.data.content || []);
+        }
         return jsonResponse(success({ ...result.data, write: false }));
       }
       const mount = driverRuntime.resolve(state.storages, path);
       if (mount) {
         try {
           const data = await mount.driver.list(mount.storage, mount.relPath, req);
-          return jsonResponse(success(driverListResp(data)));
+          const resp = driverListResp(data);
+          if (!Number(req.per_page || 0) || resp.content.length >= resp.total) {
+            searchIndex?.syncDir?.(path, resp.content);
+          }
+          return jsonResponse(success(resp));
         } catch (error) {
           return jsonResponse(failure(error.message || "driver list failed", 502, {
             driver: mount.storage.driver,

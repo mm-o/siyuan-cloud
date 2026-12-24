@@ -55,9 +55,9 @@ const readJson = async (storage, path) => {
   }
 };
 
-const writeJson = (storage, path, getValue) => enqueueWrite(path, async () => {
+const writeJson = (storage, path, getValue, compact = false) => enqueueWrite(path, async () => {
   const value = typeof getValue === "function" ? getValue() : getValue;
-  const content = JSON.stringify(value, null, 2);
+  const content = compact ? JSON.stringify(value) : JSON.stringify(value, null, 2);
   if (lastWritten.get(path) === content) return;
   await storageCall(() => storage.put(path, content));
   lastWritten.set(path, content);
@@ -82,11 +82,51 @@ const pickRuntimeState = (state) => ({
   entries: state.entries || {},
 });
 
-const pickSearchState = (state) => ({
-  version: 1,
-  index_progress: state.index_progress || {},
-  search_nodes: state.search_nodes || [],
-});
+const encodeSearchState = (state) => {
+  const dirs = [];
+  const dirIndex = new Map();
+  const rows = [];
+  for (const node of state.search_nodes || []) {
+    if (!node?.name) continue;
+    const parent = node.parent || "/";
+    let idx = dirIndex.get(parent);
+    if (idx === undefined) {
+      idx = dirs.length;
+      dirIndex.set(parent, idx);
+      dirs.push(parent);
+    }
+    rows.push([idx, node.name, node.is_dir ? 1 : 0, Number(node.size || 0)]);
+  }
+  return {
+    version: 2,
+    index_progress: state.index_progress || {},
+    dir_meta: state.dir_meta || {},
+    dirs,
+    rows,
+  };
+};
+
+const decodeSearchNodes = (raw) => {
+  if (!raw || typeof raw !== "object") return [];
+  if (Array.isArray(raw.dirs) && Array.isArray(raw.rows)) {
+    const dirs = raw.dirs;
+    const nodes = new Array(raw.rows.length);
+    let out = 0;
+    for (let i = 0; i < raw.rows.length; i++) {
+      const row = raw.rows[i];
+      if (!Array.isArray(row) || !row[1]) continue;
+      nodes[out++] = {
+        parent: dirs[row[0]] || "/",
+        name: String(row[1]),
+        is_dir: !!row[2],
+        size: Number(row[3] || 0),
+      };
+    }
+    nodes.length = out;
+    return nodes;
+  }
+  return Array.isArray(raw.search_nodes) ? raw.search_nodes : [];
+};
 
 const normalizeStorages = (storages) => (Array.isArray(storages) ? storages : [])
   .filter((storage) => storage?.driver !== "SiYuanKernel");
@@ -102,7 +142,7 @@ export const saveState = async (storage, state, domains) => {
   const items = new Set(normalizeDomains(domains));
   if (items.has("config")) await writeJson(storage, CONFIG_FILE, () => pickConfigState(state));
   if (items.has("runtime")) await writeJson(storage, RUNTIME_FILE, () => pickRuntimeState(state));
-  if (items.has("search")) await writeJson(storage, SEARCH_INDEX_FILE, () => pickSearchState(state));
+  if (items.has("search")) await writeJson(storage, SEARCH_INDEX_FILE, () => encodeSearchState(state), true);
 };
 
 export const loadConfigState = async ({ storage }) => {
@@ -138,7 +178,8 @@ export const loadState = async ({ now, storage }) => {
           settings: { ...defaultSettings(), ...(loaded.settings || {}) },
           storages: normalizeStorages(loaded.storages),
           index_progress: loaded.index_progress || parseJsonObject(loaded.settings?.index_progress),
-          search_nodes: loaded.search_nodes || [],
+          dir_meta: loaded.dir_meta && typeof loaded.dir_meta === "object" ? loaded.dir_meta : {},
+          search_nodes: decodeSearchNodes(loaded),
         },
       };
     }

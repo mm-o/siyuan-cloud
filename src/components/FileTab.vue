@@ -76,7 +76,7 @@
           :aria-label="railCollapsed ? t('expandRail') : t('collapseRail')"
           @click="toggleRail"
         >
-          <svg><use xlink:href="#iconOpenListListTodo" /></svg>
+          <svg><use xlink:href="#iconOpenListPanelLeft" /></svg>
         </button>
 
         <button
@@ -87,8 +87,10 @@
           :aria-label="tf('parentFolder', 'Parent Folder')"
           @click="goPath(parentPath(currentPath))"
         >
-          <svg><use xlink:href="#iconLeft" /></svg>
+          <svg><use xlink:href="#iconOpenListArrowLeft" /></svg>
         </button>
+
+        <span class="ol-head__div" aria-hidden="true" />
 
         <div class="ol-crumbs">
           <template v-if="pageMode === 'mounts'">
@@ -105,7 +107,7 @@
           </template>
           <template v-else>
             <template v-for="(crumb, idx) in crumbs" :key="crumb.path">
-              <svg v-if="idx > 0" class="ol-crumb__sep"><use xlink:href="#iconRight" /></svg>
+              <svg v-if="idx > 0" class="ol-crumb__sep"><use xlink:href="#iconOpenListChevronRight" /></svg>
               <button
                 type="button"
                 :class="['ol-crumb', idx === crumbs.length - 1 && 'ol-crumb--active']"
@@ -120,7 +122,7 @@
 
         <div v-if="pageMode === 'files'" class="ol-head__tools">
           <form class="ol-search" @submit.prevent="runSearch">
-            <svg class="ol-search__ico"><use xlink:href="#iconSearch" /></svg>
+            <svg class="ol-search__ico"><use xlink:href="#iconOpenListSearch" /></svg>
             <input
               ref="searchInputRef"
               v-model="searchInput"
@@ -138,19 +140,31 @@
               :aria-label="tf('clearSearch', 'Clear Search')"
               @click="clearSearch"
             >
-              <svg><use xlink:href="#iconClose" /></svg>
+              <svg><use xlink:href="#iconOpenListX" /></svg>
             </button>
           </form>
 
-          <button
-            class="ol-tool-btn ariaLabel"
-            type="button"
-            data-position="south"
-            :aria-label="viewMode === 'image' ? tf('listView', 'List View') : tf('imageView', 'Image View')"
-            @click="toggleViewMode"
-          >
-            <svg><use :xlink:href="viewMode === 'image' ? '#iconList' : '#iconOpenListGrid'" /></svg>
-          </button>
+          <div class="ol-view-seg" role="group" :aria-label="tf('listView', 'View Mode')">
+            <button
+              :class="['ol-view-seg__btn ariaLabel', viewMode === 'list' && 'is-active']"
+              type="button"
+              data-position="south"
+              :aria-label="tf('listView', 'List View')"
+              @click="viewMode !== 'list' && toggleViewMode()"
+            >
+              <svg><use xlink:href="#iconOpenListList" /></svg>
+            </button>
+            <button
+              :class="['ol-view-seg__btn ariaLabel', viewMode === 'image' && 'is-active']"
+              type="button"
+              data-position="south"
+              :aria-label="tf('imageView', 'Image View')"
+              @click="viewMode !== 'image' && toggleViewMode()"
+            >
+              <svg><use xlink:href="#iconOpenListGrid" /></svg>
+            </button>
+          </div>
+
           <button
             :class="['ol-tool-btn ariaLabel', selectionMode && 'is-active']"
             type="button"
@@ -158,7 +172,7 @@
             :aria-label="tf('toggleCheckbox', 'Toggle selection')"
             @click="toggleSelectionMode"
           >
-            <svg><use :xlink:href="selectionMode ? '#iconCheck' : '#iconUncheck'" /></svg>
+            <svg><use xlink:href="#iconOpenListCheckSquare" /></svg>
           </button>
           <button
             class="ol-tool-btn ariaLabel"
@@ -167,24 +181,63 @@
             :aria-label="tf('refresh', 'Refresh')"
             @click="refresh"
           >
-            <svg><use xlink:href="#iconRefresh" /></svg>
+            <svg :class="{ 'ol-spin': loading }"><use xlink:href="#iconOpenListRefreshCw" /></svg>
           </button>
         </div>
       </div>
 
+      <!-- 多选批量动作条（方案 B：批量复制链接 + 批量拖入文档） -->
+      <Transition name="ol-fade">
+        <div v-if="pageMode === 'files' && selectionMode" class="ol-selbar">
+          <div class="ol-selbar__left">
+            <span class="ol-selbar__cnt">{{ selectedSummary }}</span>
+            <button
+              class="ol-selbar__link"
+              type="button"
+              @click="allItemsSelected ? clearSelection() : selectAllItems()"
+            >
+              {{ allItemsSelected ? t('cancel') : tf('selectAll', 'Select all') }}
+            </button>
+            <span v-if="selectedItems.length" class="ol-selbar__hint">{{ t('dragSelectedHint') }}</span>
+          </div>
+          <div class="ol-selbar__acts">
+            <button
+              class="b3-button b3-button--outline"
+              type="button"
+              :disabled="!selectedItems.length"
+              @click="copySelectedLinks"
+            >
+              <svg style="width:13px;height:13px;margin-right:4px;vertical-align:-2px"><use xlink:href="#iconOpenListCopy" /></svg>
+              {{ t('copySelectedLinks') }}
+            </button>
+            <button
+              class="ol-tool-btn ariaLabel"
+              type="button"
+              data-position="south"
+              :aria-label="t('cancel')"
+              @click="clearSelectionMode"
+            >
+              <svg><use xlink:href="#iconOpenListX" /></svg>
+            </button>
+          </div>
+        </div>
+      </Transition>
+
       <!-- 智能类型筛选条（与顶栏同 16px 左对齐轨道） -->
-      <div v-if="pageMode === 'files' && !loading && filterPills.length > 2" class="ol-filters">
-        <button
-          v-for="pill in filterPills"
-          :key="pill.key"
-          type="button"
-          :class="['ol-filter-pill', activeFilter === pill.key && 'ol-filter-pill--on']"
-          @click="activeFilter = pill.key"
-        >
-          {{ pill.label }}
-          <span class="ol-filter-pill__cnt">{{ pill.count }}</span>
-        </button>
-      </div>
+      <Transition name="ol-fade">
+        <div v-if="pageMode === 'files' && !loading && filterPills.length > 2" class="ol-filters">
+          <button
+            v-for="pill in filterPills"
+            :key="pill.key"
+            type="button"
+            :class="['ol-filter-pill', activeFilter === pill.key && 'ol-filter-pill--on']"
+            @click="activeFilter = pill.key"
+          >
+            {{ pill.label }}
+            <span class="ol-filter-pill__cnt">{{ pill.count }}</span>
+          </button>
+        </div>
+      </Transition>
 
       <!-- 主内容滚动区（全宽对齐轨道，与面包屑和工具栏完美贴齐） -->
       <div
@@ -194,20 +247,59 @@
         @contextmenu.prevent="pageMode === 'files' && openBackgroundMenu($event)"
         @mousedown="shortcutSelecting = hasModifier($event)"
       >
+        <Transition name="ol-panel" mode="out-in">
         <CloudMountsPanel
           v-if="pageMode === 'mounts'"
+          key="page-mounts"
           @open-mount="openDrivePath"
           @changed="onMountsChanged"
         />
 
-        <CloudSettingsPanel v-else-if="pageMode === 'settings'" />
+        <CloudSettingsPanel v-else-if="pageMode === 'settings'" key="page-settings" />
 
-        <div v-else-if="loading" class="ol-state">
-          <div class="ol-loading" />
+        <!-- 加载态：与当前视图同构的流光骨架动画 -->
+        <div v-else-if="loading && viewMode === 'list'" key="page-loading-list" class="ol-table">
+          <div class="ol-trow ol-trow--head">
+            <span class="ol-th ol-th--static">{{ t('name') }}</span>
+            <span class="ol-th ol-th--static ol-col-type">{{ tf('file', 'Type') }}</span>
+            <span class="ol-th ol-th--static ol-th--right">{{ tf('size', 'Size') }}</span>
+            <span class="ol-th ol-th--static ol-th--right ol-col-date">{{ tf('modified', 'Modified') }}</span>
+            <span />
+          </div>
+          <div v-for="n in 7" :key="n" class="ol-trow ol-trow--item ol-skel-row">
+            <div class="ol-tcell-name">
+              <span class="ol-shimmer ol-skel-ico" />
+              <span class="ol-shimmer ol-skel-bar" :style="{ width: `${38 + (n * 19) % 44}%` }" />
+            </div>
+            <span class="ol-shimmer ol-skel-bar ol-col-type" style="width:44px" />
+            <span class="ol-shimmer ol-skel-bar" style="width:52px;margin-left:auto" />
+            <span class="ol-shimmer ol-skel-bar ol-col-date" style="width:108px;margin-left:auto" />
+            <span />
+          </div>
+        </div>
+
+        <div v-else-if="loading" key="page-loading-grid" class="ol-gview">
+          <div class="ol-folder-grid">
+            <div v-for="n in 4" :key="n" class="ol-fcard ol-skel-fcard">
+              <span class="ol-shimmer ol-skel-ico" />
+              <span class="ol-shimmer ol-skel-bar" :style="{ width: `${45 + (n * 17) % 35}%` }" />
+            </div>
+          </div>
+          <div class="ol-masonry">
+            <div v-for="col in masonryColCount" :key="col" class="ol-masonry__col">
+              <div v-for="row in 2" :key="row" class="ol-mcard ol-skel-mcard">
+                <div class="ol-shimmer" :style="{ aspectRatio: (col + row) % 2 === 0 ? '4 / 3' : '3 / 4' }" />
+                <div class="ol-mcard__foot">
+                  <span class="ol-shimmer ol-skel-bar" style="width:72%" />
+                  <span class="ol-shimmer ol-skel-bar" style="width:36%;height:10px" />
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
 
         <!-- 视图 1：全宽贴齐表格列表视图 -->
-        <div v-else-if="filteredItems.length && viewMode === 'list'" class="ol-table">
+        <div v-else-if="filteredItems.length && viewMode === 'list'" :key="`page-list:${currentPath}:${searchActive ? searchInput : ''}`" class="ol-table">
           <div :class="['ol-trow ol-trow--head', selectionMode && 'ol-trow--sel']">
             <input
               v-if="selectionMode"
@@ -217,18 +309,18 @@
               @change="changeAllSelection"
               @click.stop
             >
-            <button type="button" class="ol-th" @click="toggleSort('name')">
+            <button type="button" :class="['ol-th', sortBy === 'name' && 'is-active']" @click="toggleSort('name')">
               <span>{{ selectedSummary }}</span>
-              <span v-if="sortBy === 'name'" class="ol-th__dir">{{ sortDesc ? '↓' : '↑' }}</span>
+              <svg :class="['ol-th__ico', sortBy === 'name' && 'is-on', sortBy === 'name' && sortDesc && 'is-desc']"><use xlink:href="#iconOpenListArrowUp" /></svg>
             </button>
             <span class="ol-th ol-th--static ol-col-type">{{ tf('file', 'Type') }}</span>
-            <button type="button" class="ol-th ol-th--right" @click="toggleSort('size')">
+            <button type="button" :class="['ol-th ol-th--right', sortBy === 'size' && 'is-active']" @click="toggleSort('size')">
               <span>{{ tf('size', 'Size') }}</span>
-              <span v-if="sortBy === 'size'" class="ol-th__dir">{{ sortDesc ? '↓' : '↑' }}</span>
+              <svg :class="['ol-th__ico', sortBy === 'size' && 'is-on', sortBy === 'size' && sortDesc && 'is-desc']"><use xlink:href="#iconOpenListArrowUp" /></svg>
             </button>
-            <button type="button" class="ol-th ol-th--right ol-col-date" @click="toggleSort('modified')">
+            <button type="button" :class="['ol-th ol-th--right ol-col-date', sortBy === 'modified' && 'is-active']" @click="toggleSort('modified')">
               <span>{{ tf('modified', 'Modified') }}</span>
-              <span v-if="sortBy === 'modified'" class="ol-th__dir">{{ sortDesc ? '↓' : '↑' }}</span>
+              <svg :class="['ol-th__ico', sortBy === 'modified' && 'is-on', sortBy === 'modified' && sortDesc && 'is-desc']"><use xlink:href="#iconOpenListArrowUp" /></svg>
             </button>
             <span class="ol-th ol-th--static" />
           </div>
@@ -291,7 +383,7 @@
         </div>
 
         <!-- 视图 2：文件夹横条 + 全宽自适应瀑布流（图片原比例、视频 16:9 封面、文档图标卡） -->
-        <div v-else-if="filteredItems.length" class="ol-gview">
+        <div v-else-if="filteredItems.length" :key="`page-grid:${currentPath}:${searchActive ? searchInput : ''}`" class="ol-gview">
           <section v-if="gridFolders.length" class="ol-gsec">
             <div v-if="gridFiles.length" class="ol-gsec__title">{{ t('filterDir') }} ({{ gridFolders.length }})</div>
             <div class="ol-folder-grid">
@@ -356,10 +448,10 @@
                     @click.stop="changeSelection(item, $event)"
                   >
 
-                  <!-- 图片：自然纵横比原图瀑布流（带骨架占位与平滑淡入） -->
+                  <!-- 图片：自然纵横比原图瀑布流（带流光骨架占位与平滑淡入） -->
                   <div
                     v-if="isImageFile(item)"
-                    class="ol-mcard__media"
+                    :class="['ol-mcard__media', !loadedImages.has(itemPath(item)) && 'ol-shimmer']"
                     :style="mediaBoxStyle(item)"
                     :data-href="companionDataHref(item)"
                     :data-reader-href="companionReaderHref(item)"
@@ -438,7 +530,7 @@
         </div>
 
         <!-- 空状态 -->
-        <div v-else class="ol-state">
+        <div v-else key="page-empty" class="ol-state">
           <svg style="width:40px;height:40px;opacity:0.38;color:var(--b3-theme-primary)"><use xlink:href="#iconOpenListFolder" /></svg>
           <span class="ft__secondary">
             {{ searchActive ? tf('searchIndexHint', 'No results. Build the index first.') : (currentPath === '/' && !activeMounts.length ? t('noMountsYet') : t('rootEmpty')) }}
@@ -460,6 +552,7 @@
             {{ t('mountAdd') }}
           </button>
         </div>
+        </Transition>
       </div>
     </main>
   </div>
@@ -471,7 +564,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import CloudMountsPanel from '@/components/CloudMountsPanel.vue'
 import CloudSettingsPanel from '@/components/CloudSettingsPanel.vue'
 import { usePlugin } from '@/main'
-import { fsList, fsSearch, indexBuild, indexProgress, resolveOpenListFile } from '@/utils/api'
+import { fsList, fsSearch, indexBuild, resolveOpenListFile } from '@/utils/api'
+import { loadExternalOpenRules } from '@/utils/external_open'
 import { handleResp } from '@/utils/handle_resp'
 import {
   copyOpenListItemLink,
@@ -926,6 +1020,15 @@ async function resolveDownloadUrl(path: string, preferFresh = false) {
 
 const copyLink = (item: FsItem, path: string) => copyOpenListItemLink({ item, path, t })
 
+async function copySelectedLinks() {
+  const list = selectedItems.value
+  if (!list.length)
+    return
+  const text = list.map(item => documentLink(item, itemPath(item))).join('\n')
+  await navigator.clipboard?.writeText(text)
+  showMessage(tf('selectedLinksCopied', 'Copied {count} links').replace('{count}', String(list.length)), 2000)
+}
+
 function onItemDragStart(event: DragEvent, item: FsItem) {
   if (!event.dataTransfer)
     return
@@ -1074,11 +1177,6 @@ function observeSentinel() {
 
 async function buildIndex() {
   try {
-    const progress = await indexProgress()
-    if (progress.code === 200 && progress.data?.is_done && Number(progress.data?.obj_count || 0) > 0) {
-      showMessage(tf('indexExists', 'Index already exists'))
-      return
-    }
     const payload = await indexBuild()
     if (payload.code !== 200 && !(payload.code === 400 && String(payload.message || '').includes('index is running')))
       throw new Error(payload.message || `Siyuan Cloud code ${payload.code}`)
@@ -1133,6 +1231,7 @@ function openItemMenu(event: MouseEvent, item: FsItem) {
     item,
     itemPath,
     openFile,
+    resolveUrl: resolveDownloadUrl,
     selectOnly,
     t,
   })
@@ -1140,6 +1239,7 @@ function openItemMenu(event: MouseEvent, item: FsItem) {
 
 function onGlobalChanged() {
   void loadMounts()
+  void loadExternalOpenRules(true)
   if (pageMode.value === 'files')
     void refresh()
 }
@@ -1157,6 +1257,7 @@ onMounted(() => {
     stageObserver.observe(contentRef.value)
   }
   void loadMounts()
+  void loadExternalOpenRules()
   void locatePath('/')
 })
 
@@ -1172,16 +1273,17 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .ol-hub { height: 100%; min-height: 0; overflow: hidden; background: var(--b3-theme-background); }
-.ol-rail { width: 184px; flex-shrink: 0; border-right: 1px solid var(--b3-border-color); background: var(--b3-theme-surface); transition: width 0.14s ease; overflow: hidden; box-sizing: border-box; }
+.ol-rail { width: 184px; flex-shrink: 0; border-right: 1px solid var(--b3-border-color); background: var(--b3-theme-surface); transition: width var(--ol-t-base) var(--ol-ease); overflow: hidden; box-sizing: border-box; }
 .ol-rail--compact { width: 50px; }
 .ol-rail__body { overflow-y: auto; overflow-x: hidden; padding: 10px 8px; }
 .ol-rail--compact .ol-rail__body, .ol-rail--compact .ol-rail__foot { padding: 8px 6px; }
 .ol-rail__hd { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 6px 10px; }
 .ol-rail__label { font-size: 11px; font-weight: 600; color: var(--b3-theme-on-surface-light); }
-.ol-rail__add { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--b3-border-radius); background: transparent; color: var(--b3-theme-on-surface-light); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.ol-rail__add { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--b3-border-radius); background: transparent; color: var(--b3-theme-on-surface-light); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background var(--ol-t-fast) var(--ol-ease), color var(--ol-t-fast) var(--ol-ease), transform var(--ol-t-fast) var(--ol-ease); }
 .ol-rail__add:hover { background: var(--b3-list-hover); color: var(--b3-theme-on-background); }
+.ol-rail__add:active { transform: scale(0.94); }
 .ol-rail__add svg { width: 14px; height: 14px; display: block; }
-.ol-rail__item { height: 34px; line-height: 34px; padding: 0 10px !important; margin: 2px 0; gap: 9px; border-radius: 6px; box-sizing: border-box; }
+.ol-rail__item { height: 34px; line-height: 34px; padding: 0 10px !important; margin: 2px 0; gap: 9px; border-radius: 6px; box-sizing: border-box; transition: background var(--ol-t-fast) var(--ol-ease), color var(--ol-t-fast) var(--ol-ease); }
 .ol-rail__item.b3-list-item--focus { font-weight: 500; }
 .ol-rail--compact .ol-rail__item { width: 36px; height: 34px; padding: 0 !important; margin: 2px auto; justify-content: center; }
 .ol-rail__foot { flex-shrink: 0; border-top: 1px solid var(--b3-border-color); padding: 8px; overflow: hidden; }
@@ -1191,35 +1293,56 @@ onBeforeUnmount(() => {
 
 /* 统一全宽 16px 轨道：顶栏、筛选条、内容区左右边界严丝合缝对齐 */
 .ol-head { display: flex; align-items: center; gap: 6px; height: 42px; padding: 0 16px; flex-shrink: 0; border-bottom: 1px solid var(--b3-border-color); background: var(--b3-theme-background); box-sizing: border-box; }
-.ol-tool-btn { width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--b3-border-radius); background: transparent; color: var(--b3-theme-on-surface-light); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: background 0.12s ease, color 0.12s ease; }
+.ol-tool-btn { width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--b3-border-radius); background: transparent; color: var(--b3-theme-on-surface-light); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: background var(--ol-t-fast) var(--ol-ease), color var(--ol-t-fast) var(--ol-ease), transform var(--ol-t-fast) var(--ol-ease); }
 .ol-tool-btn:hover { background: var(--b3-list-hover); color: var(--b3-theme-on-background); }
+.ol-tool-btn:active { transform: scale(0.95); }
 .ol-tool-btn.is-active { background: var(--b3-theme-primary-lightest); color: var(--b3-theme-primary); }
 .ol-tool-btn svg { width: 15px; height: 15px; display: block; }
 .ol-crumbs { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 2px; overflow: hidden; }
-.ol-crumb { height: 28px; padding: 0 6px; border: 0; border-radius: var(--b3-border-radius); background: transparent; color: var(--b3-theme-on-surface-light); font-size: 13px; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+.ol-crumb { height: 28px; padding: 0 6px; border: 0; border-radius: var(--b3-border-radius); background: transparent; color: var(--b3-theme-on-surface-light); font-size: 13px; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; transition: background var(--ol-t-fast) var(--ol-ease), color var(--ol-t-fast) var(--ol-ease); }
 .ol-crumb:hover { background: var(--b3-list-hover); color: var(--b3-theme-on-background); }
 .ol-crumb--active { color: var(--b3-theme-on-background); font-weight: 500; flex-shrink: 1; min-width: 0; }
 .ol-crumb span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ol-crumb svg { width: 14px; height: 14px; display: block; flex-shrink: 0; color: var(--b3-theme-primary); }
 .ol-crumb__sep { width: 11px; height: 11px; display: block; flex-shrink: 0; color: var(--b3-theme-on-surface-light); opacity: 0.55; }
-.ol-head__tools { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-.ol-search { display: inline-flex; align-items: center; gap: 6px; width: 220px; height: 28px; padding: 0 6px 0 8px; border: 1px solid var(--b3-border-color); border-radius: var(--b3-border-radius); background: var(--b3-theme-background); box-sizing: border-box; margin-right: 2px; transition: border-color 0.12s ease; }
-.ol-search:focus-within { border-color: var(--b3-theme-primary); }
+.ol-head__div { width: 1px; height: 14px; background: var(--b3-border-color); flex-shrink: 0; margin: 0 2px; }
+.ol-head__tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.ol-view-seg { display: inline-flex; align-items: center; height: 28px; padding: 2px; border: 1px solid var(--b3-border-color); border-radius: var(--b3-border-radius); background: var(--b3-theme-surface); box-sizing: border-box; gap: 2px; }
+.ol-view-seg__btn { width: 24px; height: 22px; padding: 0; border: 0; border-radius: calc(var(--b3-border-radius) - 2px); background: transparent; color: var(--b3-theme-on-surface-light); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background var(--ol-t-fast) var(--ol-ease), color var(--ol-t-fast) var(--ol-ease), transform var(--ol-t-fast) var(--ol-ease); }
+.ol-view-seg__btn:hover { color: var(--b3-theme-on-background); }
+.ol-view-seg__btn:active { transform: scale(0.94); }
+.ol-view-seg__btn.is-active { background: var(--b3-theme-background); color: var(--b3-theme-primary); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06); }
+.ol-view-seg__btn svg { width: 14px; height: 14px; display: block; }
+.ol-search { display: inline-flex; align-items: center; gap: 6px; width: 220px; height: 28px; padding: 0 6px 0 8px; border: 1px solid var(--b3-border-color); border-radius: var(--b3-border-radius); background: var(--b3-theme-background); box-sizing: border-box; margin-right: 2px; transition: border-color var(--ol-t-fast) var(--ol-ease), box-shadow var(--ol-t-fast) var(--ol-ease); }
+.ol-search:focus-within { border-color: var(--b3-theme-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--b3-theme-primary) 14%, transparent); }
 .ol-search__ico { width: 14px; height: 14px; display: block; flex-shrink: 0; color: var(--b3-theme-on-surface-light); }
 .ol-search__input { flex: 1 1 0; min-width: 0; height: 100%; border: 0; padding: 0; background: transparent; color: var(--b3-theme-on-background); font-size: 12.5px; line-height: 26px; outline: none; }
 .ol-search__clear { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--b3-border-radius); background: transparent; color: var(--b3-theme-on-surface-light); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
 .ol-search__clear:hover { background: var(--b3-list-hover); color: var(--b3-theme-on-background); }
 .ol-search__clear svg { width: 11px; height: 11px; display: block; }
 
+.ol-selbar { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 16px; border-bottom: 1px solid var(--b3-border-color); background: var(--b3-theme-primary-lightest); box-sizing: border-box; flex-wrap: wrap; }
+.ol-selbar__left { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
+.ol-selbar__cnt { font-size: 12.5px; font-weight: 600; color: var(--b3-theme-primary); font-variant-numeric: tabular-nums; }
+.ol-selbar__link { border: 0; padding: 2px 6px; border-radius: var(--b3-border-radius); background: transparent; color: var(--b3-theme-primary); font-size: 12px; cursor: pointer; transition: background var(--ol-t-fast) var(--ol-ease); }
+.ol-selbar__link:hover { background: color-mix(in srgb, var(--b3-theme-primary) 14%, transparent); }
+.ol-selbar__hint { font-size: 11.5px; color: var(--b3-theme-on-surface-light); }
+.ol-selbar__acts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
 .ol-filters { flex-shrink: 0; display: flex; align-items: center; gap: 4px; overflow-x: auto; padding: 6px 16px; border-bottom: 1px solid var(--b3-border-color); scrollbar-width: none; }
 .ol-filters::-webkit-scrollbar { display: none; }
-.ol-filter-pill { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: var(--b3-theme-on-surface); font-size: 12px; line-height: 24px; padding: 0 10px; border-radius: var(--b3-border-radius); white-space: nowrap; flex-shrink: 0; cursor: pointer; transition: background 0.12s ease, color 0.12s ease; }
+.ol-filter-pill { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: var(--b3-theme-on-surface); font-size: 12px; line-height: 24px; padding: 0 10px; border-radius: var(--b3-border-radius); white-space: nowrap; flex-shrink: 0; cursor: pointer; transition: background var(--ol-t-fast) var(--ol-ease), color var(--ol-t-fast) var(--ol-ease), transform var(--ol-t-fast) var(--ol-ease); }
 .ol-filter-pill:hover { background: var(--b3-list-hover); }
+.ol-filter-pill:active { transform: scale(0.96); }
 .ol-filter-pill--on { background: var(--b3-theme-primary-lightest); color: var(--b3-theme-primary); font-weight: 500; }
 .ol-filter-pill__cnt { font-size: 11px; opacity: 0.7; font-variant-numeric: tabular-nums; }
 
 .ol-stage { min-height: 0; overflow: auto; padding: 14px 16px 28px; box-sizing: border-box; }
 .ol-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 280px; text-align: center; }
+.ol-skel-row { cursor: default; pointer-events: none; }
+.ol-skel-fcard, .ol-skel-mcard { cursor: default; pointer-events: none; }
+.ol-skel-ico { width: 18px; height: 18px; border-radius: 4px; flex-shrink: 0; display: inline-block; }
+.ol-skel-bar { height: 12px; border-radius: 4px; display: inline-block; }
 .ol-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ol-num { font-variant-numeric: tabular-nums; }
 
@@ -1228,16 +1351,19 @@ onBeforeUnmount(() => {
 .ol-trow { display: grid; grid-template-columns: minmax(0, 1fr) 84px 96px 156px 36px; align-items: center; gap: 12px; padding: 0 14px; box-sizing: border-box; }
 .ol-trow--sel { grid-template-columns: 20px minmax(0, 1fr) 84px 96px 156px 36px; }
 .ol-trow--head { height: 36px; background: var(--b3-theme-surface); border-bottom: 1px solid var(--b3-border-color); }
-.ol-trow--item { min-height: 40px; cursor: pointer; transition: background 0.1s ease; }
+.ol-trow--item { min-height: 40px; cursor: pointer; transition: background var(--ol-t-fast) var(--ol-ease); }
 .ol-trow--item + .ol-trow--item { border-top: 1px solid var(--b3-border-color); }
 .ol-trow--item:hover { background: var(--b3-list-hover); }
 .ol-trow--item.is-focus { background: var(--b3-theme-primary-lightest); }
-.ol-th { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 0; background: transparent; color: var(--b3-theme-on-surface-light); font-size: 12px; font-weight: 500; cursor: pointer; user-select: none; }
-.ol-th:hover { color: var(--b3-theme-on-background); }
+.ol-th { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 0; background: transparent; color: var(--b3-theme-on-surface-light); font-size: 12px; font-weight: 500; cursor: pointer; user-select: none; transition: color var(--ol-t-fast) var(--ol-ease); }
+.ol-th:hover, .ol-th.is-active { color: var(--b3-theme-on-background); }
 .ol-th--static { cursor: default; }
 .ol-th--static:hover { color: var(--b3-theme-on-surface-light); }
 .ol-th--right { justify-content: flex-end; }
-.ol-th__dir { color: var(--b3-theme-primary); font-weight: 600; }
+.ol-th__ico { width: 13px; height: 13px; display: block; flex-shrink: 0; opacity: 0; color: var(--b3-theme-on-surface-light); transition: opacity var(--ol-t-fast) var(--ol-ease), transform var(--ol-t-base) var(--ol-ease), color var(--ol-t-fast) var(--ol-ease); }
+.ol-th:hover .ol-th__ico { opacity: 0.45; }
+.ol-th__ico.is-on { opacity: 1; color: var(--b3-theme-primary); }
+.ol-th__ico.is-desc { transform: rotate(180deg); }
 .ol-tcell-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ol-tcell-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; font-size: 13.5px; color: var(--b3-theme-on-background); }
 .ol-tcell-parent { font-size: 11.5px; color: var(--b3-theme-on-surface-light); }
@@ -1252,26 +1378,31 @@ onBeforeUnmount(() => {
 .ol-gsec { display: flex; flex-direction: column; gap: 10px; }
 .ol-gsec__title { font-size: 12px; font-weight: 600; color: var(--b3-theme-on-surface-light); }
 .ol-folder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
-.ol-fcard { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border: 1px solid var(--b3-border-color); border-radius: var(--b3-border-radius); background: var(--b3-theme-surface); cursor: pointer; box-sizing: border-box; transition: border-color 0.12s ease, background 0.12s ease; }
-.ol-fcard:hover { border-color: var(--b3-theme-primary-lighter); background: var(--b3-list-hover); }
+.ol-fcard { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border: 1px solid var(--b3-border-color); border-radius: var(--b3-border-radius); background: var(--b3-theme-surface); cursor: pointer; box-sizing: border-box; transition: border-color var(--ol-t-fast) var(--ol-ease), background var(--ol-t-fast) var(--ol-ease), transform var(--ol-t-fast) var(--ol-ease); }
+.ol-fcard:hover { border-color: var(--b3-theme-primary-lighter); background: var(--b3-list-hover); transform: translateY(-1px); }
+.ol-fcard:active { transform: translateY(0) scale(0.99); }
 .ol-fcard.is-focus { border-color: var(--b3-theme-primary); background: var(--b3-theme-primary-lightest); }
 .ol-fcard__name { flex: 1 1 0; min-width: 0; font-size: 13px; font-weight: 500; color: var(--b3-theme-on-background); }
-.ol-fcard__act { opacity: 0; transition: opacity 0.12s ease; }
+.ol-fcard__act { opacity: 0; transition: opacity var(--ol-t-fast) var(--ol-ease); }
 .ol-fcard:hover .ol-fcard__act { opacity: 1; }
 
 .ol-masonry { display: flex; align-items: flex-start; gap: 12px; width: 100%; }
 .ol-masonry__col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-.ol-mcard { position: relative; display: flex; flex-direction: column; border: 1px solid var(--b3-border-color); border-radius: 8px; background: var(--b3-theme-background); overflow: hidden; cursor: pointer; content-visibility: auto; contain-intrinsic-size: 220px 260px; transition: border-color 0.14s ease, box-shadow 0.14s ease; }
-.ol-mcard:hover { border-color: var(--b3-theme-primary-lighter); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06); }
+.ol-mcard { position: relative; display: flex; flex-direction: column; border: 1px solid var(--b3-border-color); border-radius: 8px; background: var(--b3-theme-background); overflow: hidden; cursor: pointer; content-visibility: auto; contain-intrinsic-size: 220px 260px; transition: border-color var(--ol-t-base) var(--ol-ease), box-shadow var(--ol-t-base) var(--ol-ease), transform var(--ol-t-base) var(--ol-ease); }
+.ol-mcard:hover { border-color: var(--b3-theme-primary-lighter); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.07); transform: translateY(-1px); }
+.ol-mcard:active { transform: translateY(0) scale(0.99); }
 .ol-mcard.is-focus { border-color: var(--b3-theme-primary); box-shadow: 0 0 0 1px var(--b3-theme-primary); }
 .ol-mcard__chk { position: absolute; top: 8px; left: 8px; z-index: 2; }
 .ol-mcard__media { width: 100%; background: var(--b3-theme-surface); overflow: hidden; }
-.ol-mcard__media img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity 0.18s ease; }
+.ol-mcard__media img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity var(--ol-t-slow) var(--ol-ease), transform var(--ol-t-slow) var(--ol-ease); }
 .ol-mcard__media img.is-loaded { opacity: 1; }
+.ol-mcard:hover .ol-mcard__media img.is-loaded { transform: scale(1.02); }
 .ol-masonry__more { display: flex; justify-content: center; padding-top: 8px; }
 .ol-mcard__video { position: relative; width: 100%; aspect-ratio: 16 / 9; background: linear-gradient(135deg, var(--b3-theme-surface) 0%, var(--b3-theme-background-light) 100%); overflow: hidden; display: flex; align-items: center; justify-content: center; }
-.ol-mcard__video img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
-.ol-mcard__play { position: relative; z-index: 1; width: 38px; height: 38px; border-radius: 50%; background: rgba(0, 0, 0, 0.52); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+.ol-mcard__video img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; transition: transform var(--ol-t-slow) var(--ol-ease); }
+.ol-mcard:hover .ol-mcard__video img { transform: scale(1.03); }
+.ol-mcard__play { position: relative; z-index: 1; width: 38px; height: 38px; border-radius: 50%; background: rgba(0, 0, 0, 0.52); border: 1px solid rgba(255, 255, 255, 0.2); color: #fff; display: inline-flex; align-items: center; justify-content: center; transition: background var(--ol-t-fast) var(--ol-ease), transform var(--ol-t-fast) var(--ol-ease); }
+.ol-mcard:hover .ol-mcard__play { background: rgba(0, 0, 0, 0.68); transform: scale(1.08); }
 .ol-mcard__play svg { width: 18px; height: 18px; display: block; }
 .ol-mcard__badge { position: absolute; right: 6px; bottom: 6px; z-index: 1; font-size: 10.5px; line-height: 18px; padding: 0 5px; border-radius: 4px; background: rgba(0, 0, 0, 0.68); color: #fff; }
 .ol-mcard__doc { width: 100%; aspect-ratio: 16 / 10; background: var(--b3-theme-surface); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }

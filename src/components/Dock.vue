@@ -38,20 +38,37 @@
       @contextmenu.stop
     >
       <template v-if="currentTab === 'tools'">
-        <div v-if="!activeTool" class="ol-mount-list">
+        <Transition name="ol-fade" mode="out-in">
+        <div v-if="!activeTool" key="dock-tool-list" class="ol-mount-list">
           <DockRow v-for="tool in toolLaunchers" :key="tool.key" :icon="tool.icon" :title="tool.title" :desc="tool.desc" :tags="tool.tags" :actions="tool.actions" :open="tool.open" />
         </div>
-        <div v-else class="ol-mount-list">
+        <div v-else :key="`dock-tool-${activeTool}`" class="ol-mount-list">
           <DockRow icon="#iconOpenListArrowLeft" :title="t('backToTools')" :desc="activeToolTitle" :open="closeTool" />
 
-          <div v-if="activeTool === 'index'" class="ol-mount-form">
-            <DockSectionHeader icon="#iconOpenListSearch" :title="t('indexTools')" :actions="sectionActions.tools" />
-          </div>
+          <template v-if="activeTool === 'index'">
+            <DockRow
+              icon="#iconOpenListSearch"
+              :title="t('indexTools')"
+              :desc="dockIndexDesc"
+              :tags="dockIndexTags"
+              :actions="dockIndexActions"
+            />
+            <DockRow
+              v-for="item in enabledDockMounts"
+              :key="item.id || item.mount_path"
+              class="ol-mount-row--feature"
+              :icon="mountIcon(item)"
+              :title="mountPath(item)"
+              :desc="t('indexByMount')"
+              :open="() => dockUpdateMountIndex(mountPath(item))"
+            />
+          </template>
 
-          <div v-else-if="activeTool === 'config'" class="ol-mount-form">
-            <DockSectionHeader icon="#iconOpenListWrench" :title="t('configImportExport')" :actions="sectionActions.config" />
-            <textarea v-model="configText" class="b3-text-field ol-addition" spellcheck="false" :placeholder="t('configJsonPlaceholder')" />
-          </div>
+          <template v-else-if="activeTool === 'config'">
+            <DockRow icon="#iconOpenListUpload" :title="t('exportConfig')" :desc="t('toolConfigDesc')" :open="dockExportBackupFile" />
+            <DockRow icon="#iconOpenListCopy" :title="t('exportConfigCopy')" :desc="t('configCopied')" :open="dockCopyBackupJson" />
+            <DockRow icon="#iconOpenListDownload" :title="t('importFromClipboard')" :desc="t('importModeMergeDesc')" :open="dockImportFromClipboard" />
+          </template>
 
           <template v-else-if="activeTool === 'preview-modules'">
             <DockRow
@@ -98,11 +115,27 @@
             </template>
           </template>
 
-          <div v-else-if="activeTool === 'external-previews'" class="ol-mount-form">
-            <DockSectionHeader icon="#iconOpenListExternalLink" :title="t('externalPreviews')" :actions="sectionActions.external" />
-            <textarea v-model="externalPreviews" class="b3-text-field ol-addition" spellcheck="false" :placeholder="t('externalPreviewsHelp')" />
-          </div>
+          <template v-else-if="activeTool === 'external-previews'">
+            <DockRow
+              v-for="rule in dockExternalRules"
+              :key="rule.id"
+              icon="#iconOpenListExternalLink"
+              :title="rule.name"
+              :desc="`${rule.exts.join(', ')} · ${rule.template}`"
+              :actions="[{ key: 'delete', icon: '#iconOpenListTrash2', label: t('deleteFile'), run: () => dockRemoveExternalRule(rule.id) }]"
+            />
+            <DockRow
+              v-for="preset in dockAvailablePresets"
+              :key="preset.name"
+              class="ol-mount-row--feature"
+              icon="#iconOpenListPlus"
+              :title="preset.name"
+              :desc="`${preset.exts.join(', ')} · ${preset.template}`"
+              :open="() => dockAddExternalPreset(preset)"
+            />
+          </template>
         </div>
+        </Transition>
       </template>
 
       <template v-else-if="currentTab === 'status'">
@@ -136,13 +169,31 @@ import {
   type PropType,
   watch,
 } from 'vue'
-import { showMessage } from 'siyuan'
+import { confirm, showMessage } from 'siyuan'
 import { usePlugin } from '@/main'
 import { openMountDialog } from '@/utils/mount_dialog'
 import {
   fsList,
+  indexBuild,
+  indexClear,
+  indexProgress,
+  indexStop,
+  indexUpdate,
   resolveOpenListFile,
 } from '@/utils/api'
+import {
+  EXTERNAL_OPEN_PRESETS,
+  loadExternalOpenRules,
+  saveExternalOpenRules,
+  type ExternalOpenRule,
+} from '@/utils/external_open'
+import {
+  applyConfigBackup,
+  copyConfigBackup,
+  downloadConfigBackup,
+  fetchConfigBackup,
+  parseConfigBackup,
+} from '@/utils/config_backup'
 import { useDock } from '@/utils/dock'
 import {
   copyOpenListItemLink,
@@ -283,12 +334,10 @@ const dock = useDock(plugin)
 const {
   builtinPreviewRenderers,
   builtinPreviewTags,
-  configText,
   currentTab,
   deleteMount,
   dockCompactViews,
   extensionPreviewRenderers,
-  externalPreviews,
   docItems,
   openFileManager,
   previewModuleActions,
@@ -323,10 +372,141 @@ const closeTool = () => {
   builtinPreviewOpen.value = false
   previewModuleFormatsOpen.value = false
 }
+const dockIndexState = ref({ obj_count: 0, is_done: true, current_path: '', error: '' })
+const dockExternalRules = ref<ExternalOpenRule[]>([])
+const enabledDockMounts = computed(() => (verifyStorages.value || []).filter((item: any) => !item?.disabled))
+const dockAvailablePresets = computed(() =>
+  EXTERNAL_OPEN_PRESETS.filter(p => !dockExternalRules.value.some(r => r.name.toLowerCase() === p.name.toLowerCase())),
+)
+
+async function refreshDockIndex() {
+  try {
+    const payload = await indexProgress()
+    if (payload.code === 200 && payload.data) {
+      dockIndexState.value = {
+        obj_count: Number(payload.data.obj_count || 0),
+        is_done: payload.data.is_done !== false,
+        current_path: String(payload.data.current_path || ''),
+        error: String(payload.data.error || ''),
+      }
+    }
+  } catch {}
+}
+
+async function dockBuildIndex() {
+  try {
+    await indexBuild()
+    showMessage(t('indexBuildStarted'))
+    await refreshDockIndex()
+  } catch (error) {
+    showMessage(error instanceof Error ? error.message : String(error), 3000, 'error')
+  }
+}
+
+async function dockUpdateMountIndex(path: string) {
+  try {
+    await indexUpdate([path])
+    showMessage(`${t('indexUpdateStarted')}: ${path}`)
+    await refreshDockIndex()
+  } catch (error) {
+    showMessage(error instanceof Error ? error.message : String(error), 3000, 'error')
+  }
+}
+
+async function dockStopIndex() {
+  await indexStop()
+  showMessage(t('indexStopped'))
+  await refreshDockIndex()
+}
+
+function dockClearIndex() {
+  confirm(t('indexClear'), t('indexClearConfirm'), async () => {
+    await indexClear()
+    showMessage(t('indexCleared'))
+    await refreshDockIndex()
+  })
+}
+
+async function dockAddExternalPreset(preset: Omit<ExternalOpenRule, 'id'>) {
+  dockExternalRules.value = await saveExternalOpenRules([
+    ...dockExternalRules.value,
+    { id: `preset-${Date.now()}`, ...preset },
+  ])
+  window.dispatchEvent(new CustomEvent('siyuan-cloud:changed'))
+  showMessage(t('externalPreviewsSaved'), 2000)
+}
+
+async function dockRemoveExternalRule(id: string) {
+  dockExternalRules.value = await saveExternalOpenRules(dockExternalRules.value.filter(r => r.id !== id))
+  window.dispatchEvent(new CustomEvent('siyuan-cloud:changed'))
+  showMessage(t('externalPreviewsSaved'), 2000)
+}
+
+async function dockExportBackupFile() {
+  try {
+    downloadConfigBackup(await fetchConfigBackup())
+    showMessage(t('configExported'))
+  } catch (error) {
+    showMessage(error instanceof Error ? error.message : String(error), 3000, 'error')
+  }
+}
+
+async function dockCopyBackupJson() {
+  try {
+    await copyConfigBackup(await fetchConfigBackup())
+    showMessage(t('configCopied'))
+  } catch (error) {
+    showMessage(error instanceof Error ? error.message : String(error), 3000, 'error')
+  }
+}
+
+async function dockImportFromClipboard() {
+  try {
+    const preview = parseConfigBackup(await navigator.clipboard.readText())
+    const res = await applyConfigBackup(preview.config, 'merge')
+    await refreshMounts()
+    showMessage(`${t('configImported')} (${res.storages ?? 0})`)
+  } catch (error) {
+    showMessage(error instanceof Error ? error.message : String(error), 3000, 'error')
+  }
+}
+
+const dockIndexDesc = computed(() => {
+  const s = dockIndexState.value
+  if (!s.is_done)
+    return `${t('indexScanning')}: ${s.current_path || '/'}`
+  if (s.error)
+    return s.error
+  return s.obj_count > 0 ? t('indexCount').replace('{count}', String(s.obj_count)) : t('indexEmptyDesc')
+})
+
+const dockIndexTags = computed(() => {
+  const s = dockIndexState.value
+  if (!s.is_done)
+    return [{ key: 'state', text: t('indexRunning'), className: 'b3-chip--info' }]
+  if (s.error)
+    return [{ key: 'state', text: t('indexError'), className: 'b3-chip--error' }]
+  return [{ key: 'state', text: s.obj_count > 0 ? t('indexReady') : t('indexEmpty'), className: s.obj_count > 0 ? 'b3-chip--success' : 'b3-chip--warning' }]
+})
+
+const dockIndexActions = computed<DockAction[]>(() => {
+  const s = dockIndexState.value
+  if (!s.is_done)
+    return [{ key: 'stop', icon: '#iconOpenListCircleX', label: t('indexStop'), run: dockStopIndex }]
+  return [
+    { key: 'build', icon: '#iconOpenListRefreshCw', label: s.obj_count > 0 ? t('indexRebuild') : t('buildIndex'), run: dockBuildIndex },
+    ...(s.obj_count > 0 ? [{ key: 'clear', icon: '#iconOpenListTrash2', label: t('indexClear'), run: dockClearIndex }] : []),
+  ]
+})
+
 const openTool = (key: string) => {
   activeTool.value = key
   builtinPreviewOpen.value = false
   previewModuleFormatsOpen.value = false
+  if (key === 'index')
+    void refreshDockIndex()
+  else if (key === 'external-previews')
+    void loadExternalOpenRules(true).then(rules => (dockExternalRules.value = rules))
 }
 const toggleBuiltinPreview = () => {
   builtinPreviewOpen.value = !builtinPreviewOpen.value
@@ -358,9 +538,9 @@ const previewModuleSummary = computed(() =>
 )
 const toolLaunchers = computed(() => [
   { key: 'preview-modules', icon: '#iconOpenListPackage', title: t('previewModules'), desc: previewModuleSummary.value, tags: [{ key: 'status', text: previewModuleStatus.value.installed ? t('previewModuleReady') : t('previewModuleMissing'), className: previewModuleStatus.value.installed ? 'b3-chip--success' : 'b3-chip--warning' }], open: () => openTool('preview-modules') },
-  { key: 'index', icon: '#iconOpenListSearch', title: t('indexTools'), desc: t('toolIndexDesc'), actions: sectionActions.value.tools, open: () => openTool('index') },
+  { key: 'index', icon: '#iconOpenListSearch', title: t('indexTools'), desc: t('toolIndexDesc'), open: () => openTool('index') },
+  { key: 'external-previews', icon: '#iconOpenListExternalLink', title: t('externalOpen'), desc: t('toolExternalPreviewDesc'), open: () => openTool('external-previews') },
   { key: 'config', icon: '#iconOpenListWrench', title: t('configImportExport'), desc: t('toolConfigDesc'), open: () => openTool('config') },
-  { key: 'external-previews', icon: '#iconOpenListExternalLink', title: t('externalPreviews'), desc: t('toolExternalPreviewDesc'), open: () => openTool('external-previews') },
 ])
 const activeToolTitle = computed(() => toolLaunchers.value.find(tool => tool.key === activeTool.value)?.title || '')
 
@@ -619,6 +799,7 @@ function onTreeContextMenu(event: MouseEvent) {
     item: node,
     itemPath: treeItemPath,
     openFile: openNode,
+    resolveUrl: resolveDownloadUrl,
     selectOnly: selectOnlyTree,
     t,
   })
@@ -645,11 +826,17 @@ function formatSize(size = 0) {
   return formatByteSize(size, true)
 }
 
+function onGlobalChanged() {
+  void loadExternalOpenRules(true).then(rules => (dockExternalRules.value = rules))
+  refreshTree()
+}
+
 onMounted(() => {
-  window.addEventListener('siyuan-cloud:changed', refreshTree)
+  window.addEventListener('siyuan-cloud:changed', onGlobalChanged)
+  void loadExternalOpenRules()
   loadPath('/')
 })
 onBeforeUnmount(() => {
-  window.removeEventListener('siyuan-cloud:changed', refreshTree)
+  window.removeEventListener('siyuan-cloud:changed', onGlobalChanged)
 })
 </script>

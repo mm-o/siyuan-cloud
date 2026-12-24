@@ -265,6 +265,12 @@ function pageItems<T>(items: T[], page = 1, per_page = 0) {
 
 export const indexBuild = (): Promise<OpenListResp> => r.post('/admin/index/build')
 
+export const indexUpdate = (paths: string[]): Promise<OpenListResp> => r.post('/admin/index/update', { paths })
+
+export const indexStop = (): Promise<OpenListResp> => r.post('/admin/index/stop')
+
+export const indexClear = (): Promise<OpenListResp> => r.post('/admin/index/clear')
+
 export const indexProgress = (): Promise<OpenListResp> => r.get('/admin/index/progress')
 
 export function openListAbsoluteUrl(url: string, options: { escapeHash?: boolean, escapeQuestion?: boolean } = {}) {

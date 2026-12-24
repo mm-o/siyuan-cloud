@@ -260,16 +260,6 @@
     gap: 4px;
   }
 
-  .ol-addition {
-    display: block;
-    width: 100%;
-    min-width: 0;
-    min-height: 96px;
-    box-sizing: border-box;
-    resize: vertical;
-    font-family: var(--b3-font-family-code);
-  }
-
   .ol-mount-list {
     --ol-mount-gap: 8px;
     --ol-mount-icon: 64px;
@@ -287,21 +277,11 @@
     color: inherit;
     padding: var(--ol-mount-gap);
     text-decoration: none;
-  }
-
-  .ol-mount-row,
-  .ol-mount-form {
     min-width: 0;
     border: 1px solid var(--b3-border-color);
     border-radius: 8px;
     background: var(--b3-theme-background);
     box-sizing: border-box;
-  }
-
-  .ol-mount-form {
-    display: grid;
-    gap: 8px;
-    padding: 8px;
   }
 
   .ol-mount-row__cover {
@@ -384,16 +364,6 @@
       height: 20px;
       min-height: 20px;
     }
-
-    .ol-mount-form {
-      gap: 4px;
-      padding: 6px;
-    }
-
-    .ol-addition {
-      height: 32px;
-      min-height: 32px;
-    }
   }
 }
 
@@ -439,5 +409,112 @@
   .ol-file-tab__main {
     min-width: 0;
     overflow: hidden;
+  }
+}
+
+/* 思盘全局统一动效系统（借鉴思播克制、流畅的原生交互语言） */
+:root {
+  --ol-ease: cubic-bezier(0.2, 0, 0, 1);
+  --ol-t-fast: 120ms;
+  --ol-t-base: 160ms;
+  --ol-t-slow: 220ms;
+}
+
+.ol-fade-enter-active,
+.ol-fade-leave-active {
+  transition: opacity var(--ol-t-base) var(--ol-ease);
+}
+.ol-fade-enter-from,
+.ol-fade-leave-to {
+  opacity: 0;
+}
+
+.ol-panel-enter-active,
+.ol-panel-leave-active {
+  transition: opacity var(--ol-t-base) var(--ol-ease), transform var(--ol-t-base) var(--ol-ease);
+}
+.ol-panel-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+}
+.ol-panel-leave-to {
+  opacity: 0;
+  transform: translateY(-2px);
+}
+
+.ol-list-enter-active,
+.ol-list-leave-active {
+  transition: opacity var(--ol-t-base) var(--ol-ease), transform var(--ol-t-base) var(--ol-ease);
+}
+.ol-list-enter-from {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+.ol-list-leave-to {
+  opacity: 0;
+  transform: translateX(8px);
+}
+.ol-list-move {
+  transition: transform var(--ol-t-base) var(--ol-ease);
+}
+
+.ol-chev-ico {
+  transition: transform var(--ol-t-fast) var(--ol-ease);
+}
+.ol-chev-ico.is-open {
+  transform: rotate(90deg);
+}
+
+.ol-spin {
+  animation: siyuan-cloud-spin 0.75s linear infinite;
+}
+
+@keyframes ol-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.ol-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--b3-theme-surface) 25%,
+    var(--b3-list-hover) 50%,
+    var(--b3-theme-surface) 75%
+  );
+  background-size: 200% 100%;
+  animation: ol-shimmer 1.35s var(--ol-ease) infinite;
+}
+
+:is(.siyuan-cloud-dock, .siyuan-cloud-file-tab, .ol-mform) {
+  .b3-button,
+  .block__icon,
+  .ol-mount-row {
+    transition:
+      background-color var(--ol-t-fast) var(--ol-ease),
+      border-color var(--ol-t-fast) var(--ol-ease),
+      color var(--ol-t-fast) var(--ol-ease),
+      box-shadow var(--ol-t-fast) var(--ol-ease),
+      transform var(--ol-t-fast) var(--ol-ease),
+      opacity var(--ol-t-fast) var(--ol-ease);
+  }
+
+  .b3-button:active:not(:disabled),
+  .block__icon:active {
+    transform: scale(0.97);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ol-t-fast: 0ms;
+    --ol-t-base: 0ms;
+    --ol-t-slow: 0ms;
+  }
+
+  .ol-spin,
+  .ol-loading,
+  .ol-shimmer,
+  .ol-set__pulse {
+    animation: none !important;
   }
 }

@@ -13,7 +13,7 @@
               :aria-label="dock.t('openHelp')"
               @click="dock.openDriverHelpDoc(dock.verifyDriver.value)"
             >
-              <svg><use xlink:href="#iconHelp" /></svg>
+              <svg><use xlink:href="#iconOpenListHelpCircle" /></svg>
             </button>
           </div>
           <div v-if="dock.driverInfo.value" class="ol-mform__help">
@@ -61,12 +61,14 @@
             </button>
           </div>
         </div>
-        <img
-          v-if="dock.driverVerifyQrSrc.value"
-          class="ol-mform__qr"
-          :src="dock.driverVerifyQrSrc.value"
-          :alt="dock.t('qrScanPrompt')"
-        >
+        <Transition name="ol-fade">
+          <img
+            v-if="dock.driverVerifyQrSrc.value"
+            class="ol-mform__qr"
+            :src="dock.driverVerifyQrSrc.value"
+            :alt="dock.t('qrScanPrompt')"
+          >
+        </Transition>
       </div>
 
       <!-- 短信二次验证 -->
@@ -102,8 +104,8 @@
           @click="moreOpen = !moreOpen"
         >
           <span class="ol-mform__fold-left">
-            <svg class="ol-mform__fold-ico">
-              <use :xlink:href="moreOpen ? '#iconOpenListChevronDown' : '#iconOpenListChevronRight'" />
+            <svg :class="['ol-mform__fold-ico ol-chev-ico', moreOpen && 'is-open']">
+              <use xlink:href="#iconOpenListChevronRight" />
             </svg>
             <span>{{ dock.t('optionalFields') }} ({{ optionalFields.length }})</span>
           </span>
@@ -163,9 +165,11 @@
         </div>
       </div>
 
-      <div v-if="dock.mountCreateResult.value" :class="['ol-mform__result', !dock.mountCreateOk.value && 'ft__error']">
-        {{ dock.mountCreateResult.value }}
-      </div>
+      <Transition name="ol-fade">
+        <div v-if="dock.mountCreateResult.value" :class="['ol-mform__result', !dock.mountCreateOk.value && 'ft__error']">
+          {{ dock.mountCreateResult.value }}
+        </div>
+      </Transition>
     </div>
 
     <!-- 思源原生弹窗底栏 -->
@@ -269,7 +273,7 @@ onMounted(async () => {
 .ol-mform__eye { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--b3-border-radius); background: transparent; color: var(--b3-theme-on-surface-light); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .ol-mform__eye:hover { background: var(--b3-list-hover); color: var(--b3-theme-on-background); }
 .ol-mform__eye svg { width: 14px; height: 14px; display: block; }
-.ol-mform__fold { width: 100%; height: 40px; padding: 0 20px; border: 0; border-bottom: 1px solid var(--b3-border-color); background: var(--b3-theme-surface); color: var(--b3-theme-on-surface); font-size: 13px; display: flex; align-items: center; justify-content: space-between; cursor: pointer; box-sizing: border-box; transition: background 0.12s ease; }
+.ol-mform__fold { width: 100%; height: 40px; padding: 0 20px; border: 0; border-bottom: 1px solid var(--b3-border-color); background: var(--b3-theme-surface); color: var(--b3-theme-on-surface); font-size: 13px; display: flex; align-items: center; justify-content: space-between; cursor: pointer; box-sizing: border-box; transition: background var(--ol-t-fast) var(--ol-ease); }
 .ol-mform__fold:hover { background: var(--b3-list-hover); }
 .ol-mform__fold-left { display: inline-flex; align-items: center; gap: 6px; line-height: 1; }
 .ol-mform__fold-ico { width: 14px; height: 14px; display: block; flex-shrink: 0; color: var(--b3-theme-on-surface-light); }
