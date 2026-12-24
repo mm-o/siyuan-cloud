@@ -57,11 +57,6 @@ const removeBucketFromPath = (url, addition) => {
   return url.toString();
 };
 
-const directUploadUrl = (addition, key = "") => {
-  const url = rewriteHost(s3Url(addition, key), addition.direct_upload_host || addition.DirectUploadHost || "");
-  return url.toString();
-};
-
 const amzDate = (date) => date.toISOString().replace(/[:-]|\.\d{3}/g, "");
 const dateStamp = (date) => amzDate(date).slice(0, 8);
 const canonicalQuery = (params) => Object.entries(params)

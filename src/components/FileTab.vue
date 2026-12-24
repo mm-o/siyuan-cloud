@@ -1,90 +1,214 @@
 <template>
-  <div class="ol-file-tab fn__flex">
-    <div class="fn__flex-1 fn__flex-column ol-file-tab__main">
-      <div class="block__icons">
-        <div class="fn__flex-1 fn__flex ol-file-tab__crumbs">
+  <div class="ol-file-tab ol-hub fn__flex">
+    <!-- 左侧网盘导航栏 -->
+    <aside :class="['ol-rail fn__flex-column', railCollapsed && 'ol-rail--compact']">
+      <div class="fn__flex-1 ol-rail__body">
+        <div v-if="!railCollapsed" class="ol-rail__hd">
+          <span class="ol-rail__label">{{ t('tabMounts') }}</span>
           <button
-            class="block__icon block__icon--show ariaLabel"
+            class="ol-rail__add ariaLabel"
             type="button"
-            :aria-label="tf('parentFolder', 'Parent Folder')"
-            @click="goPath(parentPath(currentPath))"
+            data-position="east"
+            :aria-label="t('mountAdd')"
+            @click="openQuickAddMount"
           >
-            <svg><use xlink:href="#iconLeft" /></svg>
+            <svg><use xlink:href="#iconOpenListPlus" /></svg>
           </button>
-          <template
-            v-for="(crumb, index) in crumbs"
-            :key="crumb.path"
+        </div>
+        <ul class="b3-list b3-list--background" style="padding:0">
+          <li
+            :class="['b3-list-item b3-list-item--narrow ol-rail__item ariaLabel', pageMode === 'files' && currentPath === '/' && 'b3-list-item--focus']"
+            data-position="east"
+            :aria-label="railCollapsed ? t('allDrives') : undefined"
+            @click="openDrivePath('/')"
           >
-            <span
-              class="b3-list-item__text ariaLabel"
-              :title="crumb.label"
-              @click="goPath(crumb.path)"
-            >
-              {{ crumb.label }}
+            <svg class="b3-list-item__graphic ol-rail__svg"><use xlink:href="#iconOpenListFolderOpenLine" /></svg>
+            <span v-if="!railCollapsed" class="b3-list-item__text">{{ t('allDrives') }}</span>
+          </li>
+          <li
+            v-for="mount in activeMounts"
+            :key="mount.id || mount.mount_path"
+            :class="['b3-list-item b3-list-item--narrow ol-rail__item ariaLabel', pageMode === 'files' && isActiveMount(mount.mount_path) && 'b3-list-item--focus']"
+            data-position="east"
+            :aria-label="railCollapsed ? mountLabel(mount) : undefined"
+            @click="openDrivePath(mount.mount_path)"
+            @contextmenu.prevent.stop="openMountRailMenu($event, mount)"
+          >
+            <svg class="b3-list-item__graphic ol-rail__svg"><use :xlink:href="openListDriverIconHref(String(mount.driver || ''))" /></svg>
+            <span v-if="!railCollapsed" class="b3-list-item__text">{{ mountLabel(mount) }}</span>
+            <i v-if="!railCollapsed && !isMountHealthy(mount)" class="ol-rail__dot-err" :title="String(mount.status || '')" />
+          </li>
+        </ul>
+      </div>
+
+      <div class="ol-rail__foot">
+        <ul class="b3-list b3-list--background" style="padding:0">
+          <li
+            :class="['b3-list-item b3-list-item--narrow ol-rail__item ariaLabel', pageMode === 'mounts' && 'b3-list-item--focus']"
+            data-position="east"
+            :aria-label="railCollapsed ? t('mountCenter') : undefined"
+            @click="pageMode = 'mounts'"
+          >
+            <svg class="b3-list-item__graphic ol-rail__svg"><use xlink:href="#iconOpenListDatabaseLine" /></svg>
+            <span v-if="!railCollapsed" class="b3-list-item__text">{{ t('mountCenter') }}</span>
+            <span v-if="!railCollapsed && mounts.length" class="ol-rail__cnt">{{ mounts.length }}</span>
+          </li>
+          <li
+            :class="['b3-list-item b3-list-item--narrow ol-rail__item ariaLabel', pageMode === 'settings' && 'b3-list-item--focus']"
+            data-position="east"
+            :aria-label="railCollapsed ? t('openSettings') : undefined"
+            @click="pageMode = 'settings'"
+          >
+            <svg class="b3-list-item__graphic ol-rail__svg"><use xlink:href="#iconOpenListWrench" /></svg>
+            <span v-if="!railCollapsed" class="b3-list-item__text">{{ t('openSettings') }}</span>
+          </li>
+        </ul>
+      </div>
+    </aside>
+
+    <!-- 右侧主工作区（顶栏、筛选条、内容区统一全宽 16px 边距轨道，严丝合缝对齐） -->
+    <main class="fn__flex-1 fn__flex-column ol-file-tab__main">
+      <div class="ol-head">
+        <button
+          class="ol-tool-btn ariaLabel ol-rail-toggle"
+          type="button"
+          data-position="south"
+          :aria-label="railCollapsed ? t('expandRail') : t('collapseRail')"
+          @click="toggleRail"
+        >
+          <svg><use xlink:href="#iconOpenListListTodo" /></svg>
+        </button>
+
+        <button
+          v-if="pageMode === 'files' && currentPath !== '/'"
+          class="ol-tool-btn ariaLabel"
+          type="button"
+          data-position="south"
+          :aria-label="tf('parentFolder', 'Parent Folder')"
+          @click="goPath(parentPath(currentPath))"
+        >
+          <svg><use xlink:href="#iconLeft" /></svg>
+        </button>
+
+        <div class="ol-crumbs">
+          <template v-if="pageMode === 'mounts'">
+            <span class="ol-crumb ol-crumb--active">
+              <svg><use xlink:href="#iconOpenListDatabaseLine" /></svg>
+              <span>{{ t('mountCenter') }}</span>
             </span>
-            <span
-              v-if="index < crumbs.length - 1"
-              class="ft__on-surface"
-            >/</span>
+          </template>
+          <template v-else-if="pageMode === 'settings'">
+            <span class="ol-crumb ol-crumb--active">
+              <svg><use xlink:href="#iconOpenListWrench" /></svg>
+              <span>{{ t('openSettings') }}</span>
+            </span>
+          </template>
+          <template v-else>
+            <template v-for="(crumb, idx) in crumbs" :key="crumb.path">
+              <svg v-if="idx > 0" class="ol-crumb__sep"><use xlink:href="#iconRight" /></svg>
+              <button
+                type="button"
+                :class="['ol-crumb', idx === crumbs.length - 1 && 'ol-crumb--active']"
+                :title="crumb.label"
+                @click="goPath(crumb.path)"
+              >
+                <span>{{ crumb.label }}</span>
+              </button>
+            </template>
           </template>
         </div>
-        <div
-          v-if="searchInputOpen"
-          class="fn__flex-1 ol-file-tab__input"
-        >
-          <input
-            ref="searchInputRef"
-            v-model="searchInput"
-            class="b3-text-field fn__block"
-            :placeholder="tf('searchPlaceholder', 'Search current tree')"
-            spellcheck="false"
-            @keydown.enter="runSearch"
-            @keydown.esc="closeSearchInput"
-            @blur="closeSearchInput"
+
+        <div v-if="pageMode === 'files'" class="ol-head__tools">
+          <form class="ol-search" @submit.prevent="runSearch">
+            <svg class="ol-search__ico"><use xlink:href="#iconSearch" /></svg>
+            <input
+              ref="searchInputRef"
+              v-model="searchInput"
+              class="ol-search__input"
+              type="search"
+              :placeholder="tf('searchPlaceholder', 'Search current tree')"
+              spellcheck="false"
+              @keydown.esc="clearSearch"
+            >
+            <button
+              v-if="searchInput || searchActive"
+              class="ol-search__clear ariaLabel"
+              type="button"
+              data-position="south"
+              :aria-label="tf('clearSearch', 'Clear Search')"
+              @click="clearSearch"
+            >
+              <svg><use xlink:href="#iconClose" /></svg>
+            </button>
+          </form>
+
+          <button
+            class="ol-tool-btn ariaLabel"
+            type="button"
+            data-position="south"
+            :aria-label="viewMode === 'image' ? tf('listView', 'List View') : tf('imageView', 'Image View')"
+            @click="toggleViewMode"
           >
+            <svg><use :xlink:href="viewMode === 'image' ? '#iconList' : '#iconOpenListGrid'" /></svg>
+          </button>
+          <button
+            :class="['ol-tool-btn ariaLabel', selectionMode && 'is-active']"
+            type="button"
+            data-position="south"
+            :aria-label="tf('toggleCheckbox', 'Toggle selection')"
+            @click="toggleSelectionMode"
+          >
+            <svg><use :xlink:href="selectionMode ? '#iconCheck' : '#iconUncheck'" /></svg>
+          </button>
+          <button
+            class="ol-tool-btn ariaLabel"
+            type="button"
+            data-position="south"
+            :aria-label="tf('refresh', 'Refresh')"
+            @click="refresh"
+          >
+            <svg><use xlink:href="#iconRefresh" /></svg>
+          </button>
         </div>
+      </div>
+
+      <!-- 智能类型筛选条（与顶栏同 16px 左对齐轨道） -->
+      <div v-if="pageMode === 'files' && !loading && filterPills.length > 2" class="ol-filters">
         <button
-          v-for="action in primaryToolbarActions"
-          :key="action.key"
-          class="block__icon block__icon--show ariaLabel"
+          v-for="pill in filterPills"
+          :key="pill.key"
           type="button"
-          :disabled="action.disabled"
-          :aria-label="action.label"
-          @click="action.run"
+          :class="['ol-filter-pill', activeFilter === pill.key && 'ol-filter-pill--on']"
+          @click="activeFilter = pill.key"
         >
-          <svg><use :xlink:href="`#${action.icon}`" /></svg>
-        </button>
-        <button
-          class="block__icon block__icon--show ariaLabel"
-          type="button"
-          :aria-label="tf('more', 'More')"
-          @click.stop="openToolbarMoreMenu"
-        >
-          <svg><use xlink:href="#iconMore" /></svg>
+          {{ pill.label }}
+          <span class="ol-filter-pill__cnt">{{ pill.count }}</span>
         </button>
       </div>
 
+      <!-- 主内容滚动区（全宽对齐轨道，与面包屑和工具栏完美贴齐） -->
       <div
         ref="contentRef"
-        class="fn__flex-1 ol-file-tab__content"
+        class="fn__flex-1 ol-stage"
         @click="onContentClick"
-        @contextmenu.prevent="openBackgroundMenu"
+        @contextmenu.prevent="pageMode === 'files' && openBackgroundMenu($event)"
         @mousedown="shortcutSelecting = hasModifier($event)"
       >
-        <div
-          v-if="loading"
-          class="ol-file-tab__loading"
-        >
+        <CloudMountsPanel
+          v-if="pageMode === 'mounts'"
+          @open-mount="openDrivePath"
+          @changed="onMountsChanged"
+        />
+
+        <CloudSettingsPanel v-else-if="pageMode === 'settings'" />
+
+        <div v-else-if="loading" class="ol-state">
           <div class="ol-loading" />
         </div>
-        <ul
-          v-else-if="sortedItems.length && viewMode === 'list'"
-          class="b3-list b3-list--background"
-        >
-          <li
-            class="b3-list-item ol-file-row"
-            :class="{ 'ol-file-row--selecting': selectionMode }"
-          >
+
+        <!-- 视图 1：全宽贴齐表格列表视图 -->
+        <div v-else-if="filteredItems.length && viewMode === 'list'" class="ol-table">
+          <div :class="['ol-trow ol-trow--head', selectionMode && 'ol-trow--sel']">
             <input
               v-if="selectionMode"
               type="checkbox"
@@ -93,20 +217,32 @@
               @change="changeAllSelection"
               @click.stop
             >
-            <span class="b3-list-item__text ft__on-surface">{{ selectedSummary }}</span>
-            <span class="b3-list-item__meta ft__on-surface">{{ tf('size', 'Size') }}</span>
-            <span class="b3-list-item__meta ft__on-surface">{{ tf('modified', 'Modified') }}</span>
-          </li>
-          <li
-            v-for="item in sortedItems"
+            <button type="button" class="ol-th" @click="toggleSort('name')">
+              <span>{{ selectedSummary }}</span>
+              <span v-if="sortBy === 'name'" class="ol-th__dir">{{ sortDesc ? '↓' : '↑' }}</span>
+            </button>
+            <span class="ol-th ol-th--static ol-col-type">{{ tf('file', 'Type') }}</span>
+            <button type="button" class="ol-th ol-th--right" @click="toggleSort('size')">
+              <span>{{ tf('size', 'Size') }}</span>
+              <span v-if="sortBy === 'size'" class="ol-th__dir">{{ sortDesc ? '↓' : '↑' }}</span>
+            </button>
+            <button type="button" class="ol-th ol-th--right ol-col-date" @click="toggleSort('modified')">
+              <span>{{ tf('modified', 'Modified') }}</span>
+              <span v-if="sortBy === 'modified'" class="ol-th__dir">{{ sortDesc ? '↓' : '↑' }}</span>
+            </button>
+            <span class="ol-th ol-th--static" />
+          </div>
+
+          <div
+            v-for="item in filteredItems"
             :key="itemPath(item)"
-            class="b3-list-item ol-file-row"
             :data-path="itemPath(item)"
             draggable="true"
-            :class="{
-              'ol-file-row--selecting': selectionMode,
-              'ol-file-row--focus': focusPath === itemPath(item) || isSelected(item),
-            }"
+            :class="[
+              'ol-trow ol-trow--item',
+              selectionMode && 'ol-trow--sel',
+              (focusPath === itemPath(item) || isSelected(item)) && 'is-focus',
+            ]"
             @click="onItemClick($event, item)"
             @contextmenu.stop.prevent="openItemMenu($event, item)"
             @dragstart="onItemDragStart($event, item)"
@@ -118,8 +254,8 @@
               :aria-label="item.name"
               @click.stop="changeSelection(item, $event)"
             >
-            <span
-              class="b3-list-item__text"
+            <div
+              class="ol-tcell-name"
               :title="item.name"
               :data-href="companionDataHref(item)"
               :data-reader-href="companionReaderHref(item)"
@@ -130,83 +266,183 @@
               >
                 <use :xlink:href="openListFileIconHref(item.name, item.is_dir)" />
               </svg>
-              <span class="fn__space" />
-              <span class="ol-file-row__label">
-                <span class="ol-file-row__name">{{ item.name }}</span>
-                <span
-                  v-if="searchActive && item.parent"
-                  class="ol-file-row__parent"
-                >{{ item.parent }}</span>
-              </span>
-            </span>
-            <span class="b3-list-item__meta">{{ item.is_dir ? '' : formatSize(item.size) }}</span>
-            <span class="b3-list-item__meta">{{ formatModified(item.modified) }}</span>
-          </li>
-        </ul>
-        <div
-          v-else-if="sortedItems.length"
-          class="ol-file-grid"
-        >
-          <div
-            v-for="(column, columnIndex) in masonryColumns"
-            :key="columnIndex"
-            class="ol-file-grid__column"
-          >
-            <div
-              v-for="item in column"
-              :key="itemPath(item)"
-              class="ol-file-card"
-              :class="{ 'ol-file-row--focus': focusPath === itemPath(item) || isSelected(item) }"
-              :data-path="itemPath(item)"
-              draggable="true"
-              @click="onItemClick($event, item)"
-              @contextmenu.stop.prevent="openItemMenu($event, item)"
-              @dragstart="onItemDragStart($event, item)"
-            >
-              <input
-                v-if="selectionMode"
-                type="checkbox"
-                :checked="isSelected(item)"
-                :aria-label="item.name"
-                @click.stop="changeSelection(item, $event)"
-              >
-              <div
-                class="ol-file-card__thumb"
-                :style="imageThumbStyle(item)"
-                :data-href="companionDataHref(item)"
-                :data-reader-href="companionReaderHref(item)"
-              >
-                <svg
-                  class="ol-file-row__icon"
-                  :class="`ol-file-row__icon--${openListFileIconName(item.name, item.is_dir)}`"
-                >
-                  <use :xlink:href="openListFileIconHref(item.name, item.is_dir)" />
-                </svg>
-                <img
-                  v-if="isImageFile(item)"
-                  :src="imagePreviewUrl(item)"
-                  :alt="item.name"
-                  decoding="async"
-                  loading="lazy"
-                  @load="cacheImageRatio(item, $event)"
-                >
-                <span
-                  class="ol-file-card__meta"
-                  :title="item.name"
-                >
-                  <span>{{ item.name }}</span>
-                  <small>{{ item.is_dir ? tf('dir', 'DIR') : formatSize(item.size) }}</small>
-                </span>
+              <div class="ol-tcell-text">
+                <span class="ol-ellipsis">{{ item.name }}</span>
+                <span v-if="searchActive && item.parent" class="ol-tcell-parent ol-ellipsis">{{ item.parent }}</span>
               </div>
+            </div>
+            <span class="ol-tcell-type ol-col-type">
+              <span class="ol-ext-tag">{{ itemTypeLabel(item) }}</span>
+            </span>
+            <span class="ol-tcell-meta ol-num">{{ item.is_dir ? '—' : formatSize(item.size) }}</span>
+            <span class="ol-tcell-meta ol-num ol-col-date">{{ formatModified(item.modified) || '—' }}</span>
+            <div class="ol-tcell-acts" @click.stop>
+              <button
+                class="ol-tool-btn ariaLabel"
+                type="button"
+                data-position="west"
+                :aria-label="t('copyLink')"
+                @click="copyLink(item, itemPath(item))"
+              >
+                <svg><use xlink:href="#iconOpenListCopy" /></svg>
+              </button>
             </div>
           </div>
         </div>
-        <div
-          v-else
-          class="ol-file-tab__empty"
-        >
-          <svg><use xlink:href="#iconOpenListFolder" /></svg>
-          <span>{{ searchActive ? tf('searchIndexHint', 'No results. Build the index from More or Tools first; time depends on file count.') : t('rootEmpty') }}</span>
+
+        <!-- 视图 2：文件夹横条 + 全宽自适应瀑布流（图片原比例、视频 16:9 封面、文档图标卡） -->
+        <div v-else-if="filteredItems.length" class="ol-gview">
+          <section v-if="gridFolders.length" class="ol-gsec">
+            <div v-if="gridFiles.length" class="ol-gsec__title">{{ t('filterDir') }} ({{ gridFolders.length }})</div>
+            <div class="ol-folder-grid">
+              <div
+                v-for="item in gridFolders"
+                :key="itemPath(item)"
+                :data-path="itemPath(item)"
+                draggable="true"
+                :class="['ol-fcard', (focusPath === itemPath(item) || isSelected(item)) && 'is-focus']"
+                @click="onItemClick($event, item)"
+                @contextmenu.stop.prevent="openItemMenu($event, item)"
+                @dragstart="onItemDragStart($event, item)"
+              >
+                <input
+                  v-if="selectionMode"
+                  type="checkbox"
+                  :checked="isSelected(item)"
+                  :aria-label="item.name"
+                  @click.stop="changeSelection(item, $event)"
+                >
+                <svg class="ol-file-row__icon ol-file-row__icon--folder">
+                  <use :xlink:href="openListFileIconHref(item.name, true)" />
+                </svg>
+                <span class="ol-fcard__name ol-ellipsis" :title="item.name">{{ item.name }}</span>
+                <button
+                  class="ol-fcard__act ol-tool-btn ariaLabel"
+                  type="button"
+                  data-position="west"
+                  :aria-label="t('copyLink')"
+                  @click.stop="copyLink(item, itemPath(item))"
+                >
+                  <svg><use xlink:href="#iconOpenListCopy" /></svg>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section v-if="gridFiles.length" class="ol-gsec">
+            <div v-if="gridFolders.length" class="ol-gsec__title">{{ tf('file', 'Files') }} ({{ gridFiles.length }})</div>
+            <div class="ol-masonry">
+              <div
+                v-for="(col, colIdx) in masonryColumns"
+                :key="colIdx"
+                class="ol-masonry__col"
+              >
+                <div
+                  v-for="item in col"
+                  :key="itemPath(item)"
+                  :data-path="itemPath(item)"
+                  draggable="true"
+                  :class="['ol-mcard', (focusPath === itemPath(item) || isSelected(item)) && 'is-focus']"
+                  @click="onItemClick($event, item)"
+                  @contextmenu.stop.prevent="openItemMenu($event, item)"
+                  @dragstart="onItemDragStart($event, item)"
+                >
+                  <input
+                    v-if="selectionMode"
+                    class="ol-mcard__chk"
+                    type="checkbox"
+                    :checked="isSelected(item)"
+                    :aria-label="item.name"
+                    @click.stop="changeSelection(item, $event)"
+                  >
+
+                  <!-- 图片：自然纵横比原图瀑布流（带骨架占位与平滑淡入） -->
+                  <div
+                    v-if="isImageFile(item)"
+                    class="ol-mcard__media"
+                    :style="mediaBoxStyle(item)"
+                    :data-href="companionDataHref(item)"
+                    :data-reader-href="companionReaderHref(item)"
+                  >
+                    <img
+                      :src="imagePreviewUrl(item)"
+                      :alt="item.name"
+                      :class="{ 'is-loaded': loadedImages.has(itemPath(item)) }"
+                      decoding="async"
+                      loading="lazy"
+                      @load="onImageLoad(item, $event)"
+                      @error="onImageError(item)"
+                    >
+                  </div>
+
+                  <!-- 视频：16:9 影院卡片（有缩略图展示封面，无缩略图展示播放图标） -->
+                  <div
+                    v-else-if="isVideoFile(item)"
+                    class="ol-mcard__video"
+                    :data-href="companionDataHref(item)"
+                    :data-reader-href="companionReaderHref(item)"
+                  >
+                    <img
+                      v-if="item.thumb"
+                      :src="item.thumb"
+                      :alt="item.name"
+                      decoding="async"
+                      loading="lazy"
+                    >
+                    <div class="ol-mcard__play">
+                      <svg><use xlink:href="#iconOpenListPlayLine" /></svg>
+                    </div>
+                    <span class="ol-mcard__badge">{{ itemTypeLabel(item) }}</span>
+                  </div>
+
+                  <!-- 其他文件：清爽紧凑图标展示区 -->
+                  <div
+                    v-else
+                    class="ol-mcard__doc"
+                    :data-href="companionDataHref(item)"
+                    :data-reader-href="companionReaderHref(item)"
+                  >
+                    <svg
+                      class="ol-file-row__icon ol-mcard__ico"
+                      :class="`ol-file-row__icon--${openListFileIconName(item.name, false)}`"
+                    >
+                      <use :xlink:href="openListFileIconHref(item.name, false)" />
+                    </svg>
+                    <span class="ol-ext-tag">{{ itemTypeLabel(item) }}</span>
+                  </div>
+
+                  <div class="ol-mcard__foot">
+                    <div class="ol-mcard__name ol-ellipsis" :title="item.name">{{ item.name }}</div>
+                    <div class="ol-mcard__sub">
+                      <span class="ol-num">{{ formatSize(item.size) }}</span>
+                      <button
+                        class="ol-mcard__copy ariaLabel"
+                        type="button"
+                        data-position="west"
+                        :aria-label="t('copyLink')"
+                        @click.stop="copyLink(item, itemPath(item))"
+                      >
+                        <svg><use xlink:href="#iconOpenListCopy" /></svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div v-if="hasMoreGridFiles" ref="sentinelRef" class="ol-masonry__more">
+              <button class="b3-button b3-button--outline" type="button" @click="loadMoreGridFiles">
+                {{ visibleGridFiles.length }} / {{ gridFiles.length }}
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <!-- 空状态 -->
+        <div v-else class="ol-state">
+          <svg style="width:40px;height:40px;opacity:0.38;color:var(--b3-theme-primary)"><use xlink:href="#iconOpenListFolder" /></svg>
+          <span class="ft__secondary">
+            {{ searchActive ? tf('searchIndexHint', 'No results. Build the index first.') : (currentPath === '/' && !activeMounts.length ? t('noMountsYet') : t('rootEmpty')) }}
+          </span>
           <button
             v-if="searchActive"
             class="b3-button b3-button--outline"
@@ -215,44 +451,38 @@
           >
             {{ tf('buildIndex', 'Build Index') }}
           </button>
+          <button
+            v-else-if="currentPath === '/' && !activeMounts.length"
+            class="b3-button b3-button--outline"
+            type="button"
+            @click.stop="openQuickAddMount"
+          >
+            {{ t('mountAdd') }}
+          </button>
         </div>
       </div>
-
-    </div>
+    </main>
   </div>
 </template>
 
 <script setup lang="ts">
-import {
-  Menu,
-  showMessage,
-} from 'siyuan'
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-} from 'vue'
+import { Menu, showMessage } from 'siyuan'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import CloudMountsPanel from '@/components/CloudMountsPanel.vue'
+import CloudSettingsPanel from '@/components/CloudSettingsPanel.vue'
 import { usePlugin } from '@/main'
-import {
-  indexBuild,
-  indexProgress,
-  fsList,
-  fsSearch,
-  resolveOpenListFile,
-} from '@/utils/api'
+import { fsList, fsSearch, indexBuild, indexProgress, resolveOpenListFile } from '@/utils/api'
 import { handleResp } from '@/utils/handle_resp'
 import {
   copyOpenListItemLink,
   itemOpenListPath,
   normalizeOpenListPath as normalizePath,
-  openListDragHtml,
   openListDocumentLink,
+  openListDragHtml,
   openOpenListFileItemMenu,
   parentOpenListPath as parentPath,
 } from '@/utils/file_actions'
-import { openListFileIconHref, openListFileIconName } from '@/utils/icon'
+import { openListDriverIconHref, openListFileIconHref, openListFileIconName } from '@/utils/icon'
 import {
   formatModified,
   formatSize,
@@ -264,6 +494,8 @@ import {
   openOpenListMediaPreview,
   showErrorMessage,
 } from '@/utils/file_ui'
+import { openMountDialog } from '@/utils/mount_dialog'
+import { fetchOpenListJson } from '@/utils/request'
 
 interface FsItem {
   name: string
@@ -277,11 +509,23 @@ interface FsItem {
   url?: string
 }
 
+type FilterKey = 'all' | 'dir' | 'image' | 'video' | 'audio' | 'doc'
+type SortKey = 'name' | 'size' | 'modified'
+
 const plugin = usePlugin()
+const VIEW_MODE_KEY = 'siyuan-cloud-file-view-mode'
+const RAIL_COLLAPSED_KEY = 'siyuan-cloud-tab-rail-collapsed'
+
+const pageMode = ref<'files' | 'mounts' | 'settings'>('files')
+const railCollapsed = ref(localStorage.getItem(RAIL_COLLAPSED_KEY) === '1')
+const mounts = ref<any[]>([])
+
 const currentPath = ref('/')
 const searchInput = ref('')
 const searchActive = ref(false)
-const searchInputOpen = ref(false)
+const activeFilter = ref<FilterKey>('all')
+const sortBy = ref<SortKey>('name')
+const sortDesc = ref(false)
 const items = ref<FsItem[]>([])
 const loading = ref(true)
 const contentRef = ref<HTMLElement>()
@@ -291,27 +535,222 @@ const selectionMode = ref(false)
 const shortcutSelecting = ref(false)
 const focusPath = ref('')
 const currentProvider = ref('')
-const VIEW_MODE_KEY = 'siyuan-cloud-file-view-mode'
-const IMAGE_RATIO_KEY = 'siyuan-cloud-file-image-ratios'
-const IMAGE_COLUMN_WIDTH = 180
 const viewMode = ref(localStorage.getItem(VIEW_MODE_KEY) === 'image' ? 'image' : 'list')
-const imageRatios = ref<Record<string, string>>(storedJson(IMAGE_RATIO_KEY, {}))
-const gridColumnCount = ref(1)
+const stageWidth = ref(960)
+const sentinelRef = ref<HTMLElement>()
+const GRID_BATCH = 36
+const visibleGridLimit = ref(GRID_BATCH)
+const ratioMap = new Map<string, number>()
+const loadedImages = ref<Set<string>>(new Set())
+const layoutVersion = ref(0)
+let layoutRaf = 0
 let refreshSeq = 0
-let gridResizeObserver: ResizeObserver | undefined
-const sortedItems = computed(() =>
-  [...items.value].sort((a, b) => Number(b.is_dir) - Number(a.is_dir) || a.name.localeCompare(b.name)),
-)
-const masonryColumns = computed(() => {
-  const columns = Array.from({ length: Math.min(gridColumnCount.value, sortedItems.value.length || 1) }, () => [] as FsItem[])
-  const heights = columns.map(() => 0)
-  sortedItems.value.forEach((item) => {
-    const index = heights.indexOf(Math.min(...heights))
-    columns[index].push(item)
-    heights[index] += itemHeight(item)
-  })
-  return columns
+let stageObserver: ResizeObserver | undefined
+let sentinelObserver: IntersectionObserver | undefined
+
+const activeMounts = computed(() => mounts.value.filter(m => !m.disabled))
+
+function isMountHealthy(item: any) {
+  return !item?.disabled && /work|ready|ok|success|enable/i.test(String(item?.status || 'work'))
+}
+
+function mountLabel(item: any) {
+  return String(item?.mount_path || '/').replace(/^\/+/, '') || String(item?.driver || 'Drive')
+}
+
+function isActiveMount(mountPath: string) {
+  const clean = normalizePath(mountPath || '/')
+  if (clean === '/')
+    return false
+  return currentPath.value === clean || currentPath.value.startsWith(`${clean}/`)
+}
+
+function toggleRail() {
+  railCollapsed.value = !railCollapsed.value
+  localStorage.setItem(RAIL_COLLAPSED_KEY, railCollapsed.value ? '1' : '0')
+}
+
+function toggleSort(key: SortKey) {
+  if (sortBy.value === key)
+    sortDesc.value = !sortDesc.value
+  else {
+    sortBy.value = key
+    sortDesc.value = false
+  }
+}
+
+async function loadMounts() {
+  try {
+    const payload = await fetchOpenListJson('/api/admin/storage/list')
+    mounts.value = payload?.data?.content || payload?.data || []
+  } catch {
+    mounts.value = []
+  }
+}
+
+function openQuickAddMount() {
+  openMountDialog({ plugin, onSaved: () => void onMountsChanged() })
+}
+
+function openQuickEditMount(item: any) {
+  openMountDialog({ plugin, storage: item, onSaved: () => void onMountsChanged() })
+}
+
+async function openDrivePath(path: string) {
+  pageMode.value = 'files'
+  activeFilter.value = 'all'
+  await goPath(path)
+}
+
+async function onMountsChanged() {
+  await loadMounts()
+  if (pageMode.value === 'files')
+    await refresh()
+}
+
+function openMountRailMenu(event: MouseEvent, mount: any) {
+  const menu = new Menu('siyuan-cloud-rail-mount')
+  menu.addItem({ icon: 'iconFolder', label: t('open'), click: () => void openDrivePath(mount.mount_path) })
+  menu.addItem({ icon: 'iconEdit', label: t('mountEdit'), click: () => openQuickEditMount(mount) })
+  menu.open({ x: event.clientX, y: event.clientY })
+}
+
+function itemTypeLabel(item: FsItem) {
+  if (item.is_dir)
+    return t('dir')
+  const ext = item.name.includes('.') ? item.name.split('.').pop()?.toUpperCase() : ''
+  return ext && ext.length <= 6 ? ext : t('file')
+}
+
+function itemFilterGroup(item: FsItem): Exclude<FilterKey, 'all'> {
+  if (item.is_dir)
+    return 'dir'
+  const kind = openListFileKind(item.name, false)
+  if (kind === 'image' || kind === 'video' || kind === 'audio')
+    return kind
+  return 'doc'
+}
+
+const filterPills = computed(() => {
+  const counts: Record<FilterKey, number> = { all: items.value.length, dir: 0, image: 0, video: 0, audio: 0, doc: 0 }
+  for (const item of items.value)
+    counts[itemFilterGroup(item)] += 1
+  const defs: Array<{ key: FilterKey, label: string }> = [
+    { key: 'all', label: t('filterAll') },
+    { key: 'dir', label: t('filterDir') },
+    { key: 'image', label: t('filterImage') },
+    { key: 'video', label: t('filterVideo') },
+    { key: 'audio', label: t('filterAudio') },
+    { key: 'doc', label: t('filterDoc') },
+  ]
+  return defs
+    .filter(d => d.key === 'all' || counts[d.key] > 0)
+    .map(d => ({ ...d, count: counts[d.key] }))
 })
+
+const sortedItems = computed(() => {
+  const dir = sortDesc.value ? -1 : 1
+  return [...items.value].sort((a, b) => {
+    const folderDiff = Number(b.is_dir) - Number(a.is_dir)
+    if (folderDiff !== 0)
+      return folderDiff
+    if (sortBy.value === 'size')
+      return (Number(a.size || 0) - Number(b.size || 0)) * dir
+    if (sortBy.value === 'modified')
+      return String(a.modified || '').localeCompare(String(b.modified || '')) * dir
+    return a.name.localeCompare(b.name) * dir
+  })
+})
+
+const filteredItems = computed(() =>
+  activeFilter.value === 'all'
+    ? sortedItems.value
+    : sortedItems.value.filter(item => itemFilterGroup(item) === activeFilter.value),
+)
+
+const gridFolders = computed(() => filteredItems.value.filter(item => item.is_dir))
+const gridFiles = computed(() => filteredItems.value.filter(item => !item.is_dir))
+const visibleGridFiles = computed(() => gridFiles.value.slice(0, visibleGridLimit.value))
+const hasMoreGridFiles = computed(() => visibleGridFiles.value.length < gridFiles.value.length)
+
+const masonryColCount = computed(() => {
+  const usable = Math.max(240, stageWidth.value - 32)
+  return Math.max(2, Math.min(6, Math.floor(usable / 220)))
+})
+
+function estimatedCardHeight(item: FsItem) {
+  const foot = 0.24
+  if (isImageFile(item)) {
+    const ratio = ratioMap.get(itemPath(item))
+    return (ratio ? Math.min(2.2, Math.max(0.45, ratio)) : 0.85) + foot
+  }
+  if (isVideoFile(item))
+    return 0.5625 + foot
+  return 0.625 + foot
+}
+
+const masonryColumns = computed(() => {
+  void layoutVersion.value
+  const list = visibleGridFiles.value
+  const n = masonryColCount.value
+  const cols = Array.from({ length: n }, () => [] as FsItem[])
+  const heights = new Float64Array(n)
+  for (const item of list) {
+    let minIdx = 0
+    for (let i = 1; i < n; i += 1) {
+      if (heights[i] < heights[minIdx])
+        minIdx = i
+    }
+    cols[minIdx].push(item)
+    heights[minIdx] += estimatedCardHeight(item)
+  }
+  return cols
+})
+
+function mediaBoxStyle(item: FsItem) {
+  const ratio = ratioMap.get(itemPath(item))
+  return ratio ? { aspectRatio: `1 / ${ratio.toFixed(4)}` } : { aspectRatio: '4 / 3' }
+}
+
+function scheduleLayoutRefresh() {
+  if (layoutRaf)
+    return
+  layoutRaf = requestAnimationFrame(() => {
+    layoutRaf = 0
+    layoutVersion.value += 1
+  })
+}
+
+function onImageLoad(item: FsItem, event: Event) {
+  const key = itemPath(item)
+  const img = event.target as HTMLImageElement
+  if (img.naturalWidth && img.naturalHeight) {
+    const ratio = img.naturalHeight / img.naturalWidth
+    if (Math.abs((ratioMap.get(key) || 0) - ratio) > 0.02) {
+      ratioMap.set(key, ratio)
+      scheduleLayoutRefresh()
+    }
+  }
+  if (!loadedImages.value.has(key)) {
+    const next = new Set(loadedImages.value)
+    next.add(key)
+    loadedImages.value = next
+  }
+}
+
+function onImageError(item: FsItem) {
+  const key = itemPath(item)
+  if (!loadedImages.value.has(key)) {
+    const next = new Set(loadedImages.value)
+    next.add(key)
+    loadedImages.value = next
+  }
+}
+
+function loadMoreGridFiles() {
+  visibleGridLimit.value = Math.min(gridFiles.value.length, visibleGridLimit.value + GRID_BATCH)
+}
+
 const crumbs = computed(() => {
   const parts = currentPath.value.split('/').filter(Boolean)
   const list = [{ label: t('rootFolder'), path: '/' }]
@@ -320,28 +759,16 @@ const crumbs = computed(() => {
   })
   return list
 })
+
 const selectedItems = computed(() =>
-  sortedItems.value.filter(item => selectedPaths.value.includes(itemPath(item))),
+  filteredItems.value.filter(item => selectedPaths.value.includes(itemPath(item))),
 )
-const allItemsSelected = computed(() => Boolean(sortedItems.value.length) && sortedItems.value.every(isSelected))
+const allItemsSelected = computed(() => Boolean(filteredItems.value.length) && filteredItems.value.every(isSelected))
 const selectedSummary = computed(() =>
   selectedItems.value.length
     ? tf('selectedCount', '{count} selected').replace('{count}', String(selectedItems.value.length))
     : tf('name', 'Name'),
 )
-const primaryToolbarActions = computed(() => [
-  { key: 'refresh', icon: 'iconRefresh', label: tf('refresh', 'Refresh'), disabled: false, run: refresh },
-  searchActive.value
-    ? { key: 'clearSearch', icon: 'iconClose', label: tf('clearSearch', 'Clear Search'), disabled: false, run: clearSearch }
-    : { key: 'search', icon: 'iconSearch', label: tf('search', 'Search'), disabled: false, run: openSearchInput },
-  { key: 'view', icon: viewMode.value === 'image' ? 'iconList' : 'iconOpenListGrid', label: viewMode.value === 'image' ? tf('listView', 'List View') : tf('imageView', 'Image View'), disabled: false, run: toggleViewMode },
-  { key: 'selection', icon: selectionMode.value ? 'iconCheck' : 'iconUncheck', label: tf('toggleCheckbox', 'Toggle selection'), disabled: false, run: toggleSelectionMode },
-])
-const moreToolbarActions = computed(() => [
-  { key: 'buildIndex', icon: 'iconSearch', label: tf('buildIndex', 'Build Index'), disabled: false, run: buildIndex },
-  { key: 'settings', icon: 'iconSettings', label: t('openSettings'), disabled: false, run: openSettings },
-])
-const moreToolbarSeparators = new Set(['settings'])
 
 function t(key: string) {
   return String((plugin.i18n as Record<string, string>)?.[key] || key)
@@ -350,14 +777,6 @@ function t(key: string) {
 function tf(key: string, fallback: string) {
   const value = (plugin.i18n as Record<string, string>)?.[key]
   return value === undefined ? fallback : String(value)
-}
-
-function storedJson<T>(key: string, fallback: T): T {
-  try {
-    return JSON.parse(localStorage.getItem(key) || '') || fallback
-  } catch {
-    return fallback
-  }
 }
 
 function itemPath(item: FsItem) {
@@ -389,7 +808,7 @@ function setSelected(item: FsItem, checked: boolean) {
 }
 
 function selectRange(item: FsItem, additive = false) {
-  const paths = sortedItems.value.map(itemPath)
+  const paths = filteredItems.value.map(itemPath)
   const start = paths.indexOf(selectedPaths.value[selectedPaths.value.length - 1])
   const end = paths.indexOf(itemPath(item))
   if (start < 0 || end < 0) {
@@ -418,12 +837,8 @@ function onItemClick(event: MouseEvent, item: FsItem) {
     selectByMouse(event, item)
     return
   }
-  if ((event.target as HTMLElement).closest('[data-href]'))
+  if ((event.target as HTMLElement).closest('[data-href], button, input'))
     return
-  if (!(event.target as HTMLElement).closest('.b3-list-item__text, .ol-file-card__thumb')) {
-    clearSelectionMode()
-    return
-  }
   openFile(item)
 }
 
@@ -445,7 +860,7 @@ function toggleSelectionMode() {
 }
 
 function selectAllItems() {
-  const paths = sortedItems.value.map(itemPath)
+  const paths = filteredItems.value.map(itemPath)
   selectedPaths.value = paths
   selectionMode.value = Boolean(paths.length)
 }
@@ -455,7 +870,7 @@ function hasModifier(event: MouseEvent) {
 }
 
 function onWindowKeydown(event: KeyboardEvent) {
-  if (!contentRef.value?.matches(':hover'))
+  if (pageMode.value !== 'files' || !contentRef.value?.matches(':hover'))
     return
   const target = event.target as HTMLElement
   if (target.closest('input, textarea, select, [contenteditable="true"]'))
@@ -477,7 +892,7 @@ function onWindowKeydown(event: KeyboardEvent) {
 }
 
 function onContentClick(event: MouseEvent) {
-  if ((event.target as HTMLElement).closest('[data-path], input'))
+  if (pageMode.value !== 'files' || (event.target as HTMLElement).closest('[data-path], input'))
     return
   clearSelectionMode()
 }
@@ -487,7 +902,7 @@ function fileKind(item: FsItem) {
 }
 
 const isImageFile = (item: FsItem) => fileKind(item) === 'image'
-
+const isVideoFile = (item: FsItem) => fileKind(item) === 'video'
 const itemOpenUrl = (item: FsItem) => openListItemOpenUrl(item, itemPath)
 const companionHref = (item: FsItem) => openListCompanionHref(item.name, itemPath(item), item.is_dir)
 const companionDataHref = (item: FsItem) => shortcutSelecting.value ? undefined : companionHref(item)
@@ -514,8 +929,8 @@ const copyLink = (item: FsItem, path: string) => copyOpenListItemLink({ item, pa
 function onItemDragStart(event: DragEvent, item: FsItem) {
   if (!event.dataTransfer)
     return
-  const items = isSelected(item) ? selectedItems.value : [item]
-  event.dataTransfer.setData('text/html', items.map(item => openListDragHtml(documentLink(item, itemPath(item)))).join('<br>'))
+  const list = isSelected(item) ? selectedItems.value : [item]
+  event.dataTransfer.setData('text/html', list.map(entry => openListDragHtml(documentLink(entry, itemPath(entry)))).join('<br>'))
   event.dataTransfer.effectAllowed = 'copy'
 }
 
@@ -528,35 +943,13 @@ function imagePreviewUrl(item: FsItem) {
   return item.thumb || itemOpenUrl(item)
 }
 
-function imageThumbStyle(item: FsItem) {
-  return isImageFile(item) ? { aspectRatio: imageRatios.value[itemPath(item)] || '1 / 1' } : undefined
-}
-
-function itemHeight(item: FsItem) {
-  const ratio = imageRatios.value[itemPath(item)]?.split('/').map(Number)
-  return isImageFile(item) && ratio?.[0] && ratio?.[1] ? ratio[1] / ratio[0] : 1
-}
-
-function cacheImageRatio(item: FsItem, event: Event) {
-  const img = event.target as HTMLImageElement
-  if (!img.naturalWidth || !img.naturalHeight)
-    return
-  const key = itemPath(item)
-  const ratio = `${img.naturalWidth} / ${img.naturalHeight}`
-  if (imageRatios.value[key] === ratio)
-    return
-  imageRatios.value = { ...imageRatios.value, [key]: ratio }
-  // ponytail: local ratios; backend width/height would remove first-load square placeholders.
-  localStorage.setItem(IMAGE_RATIO_KEY, JSON.stringify(imageRatios.value))
-}
-
 async function openImageViewer(item: FsItem) {
   await openLazyImageViewer({
     current: item,
-    items: items.value.filter(isImageFile),
+    items: filteredItems.value.filter(isImageFile),
     keyOf: itemPath,
     onError: showErrorMessage,
-    urlOf: item => resolveDownloadUrl(itemPath(item)),
+    urlOf: entry => resolveDownloadUrl(itemPath(entry)),
   })
 }
 
@@ -605,6 +998,7 @@ async function runSearch() {
       }
     })
     searchActive.value = true
+    activeFilter.value = 'all'
     clearSelection()
   })
   loading.value = false
@@ -613,13 +1007,14 @@ async function runSearch() {
 async function clearSearch() {
   searchInput.value = ''
   searchActive.value = false
-  searchInputOpen.value = false
   await refresh()
 }
 
 async function locatePath(path = '') {
+  pageMode.value = 'files'
   const target = normalizePath(path)
   if (!target || target === '/') {
+    currentPath.value = '/'
     await refresh()
     return
   }
@@ -627,7 +1022,7 @@ async function locatePath(path = '') {
   const name = target.split('/').pop() || ''
   if (!await goPath(dir))
     return
-  const item = items.value.find(item => item.name === name)
+  const item = items.value.find(entry => entry.name === name)
   if (item?.is_dir) {
     await goPath(target)
     return
@@ -642,7 +1037,6 @@ defineExpose({ openPath: locatePath })
 
 async function goPath(path: string) {
   const nextPath = normalizePath(path || '/')
-  searchInputOpen.value = false
   await showLoading()
   const payload = await fsList(nextPath, '', 1, 0)
   loading.value = false
@@ -655,20 +1049,27 @@ async function goPath(path: string) {
   items.value = payload.data?.content || []
   searchInput.value = ''
   searchActive.value = false
+  activeFilter.value = 'all'
+  visibleGridLimit.value = GRID_BATCH
   focusPath.value = ''
   clearSelection()
+  await nextTick()
+  observeSentinel()
   return true
 }
 
-async function openSearchInput() {
-  searchInputOpen.value = true
-  await nextTick()
-  searchInputRef.value?.focus()
-  searchInputRef.value?.select()
-}
-
-function closeSearchInput() {
-  searchInputOpen.value = false
+function observeSentinel() {
+  sentinelObserver?.disconnect()
+  if (!sentinelRef.value || !contentRef.value)
+    return
+  sentinelObserver = new IntersectionObserver(
+    (entries) => {
+      if (entries.some(e => e.isIntersecting) && hasMoreGridFiles.value)
+        loadMoreGridFiles()
+    },
+    { root: contentRef.value, rootMargin: '240px' },
+  )
+  sentinelObserver.observe(sentinelRef.value)
 }
 
 async function buildIndex() {
@@ -714,34 +1115,13 @@ async function openPreviewModule(item: FsItem) {
   window._siyuan_cloud?.openPreviewModule?.(itemPath(item), item.name)
 }
 
-function openSettings() {
-  window._siyuan_cloud?.openDock?.()
-}
-
-function openToolbarMoreMenu(event: MouseEvent) {
-  const menu = new Menu('siyuan-cloud-file-toolbar')
-  moreToolbarActions.value.forEach((action) => {
-    if (moreToolbarSeparators.has(action.key))
-      menu.addSeparator({ id: `toolbar_${action.key}` })
-    menu.addItem({
-      icon: action.icon,
-      label: action.label,
-      disabled: action.disabled,
-      click: () => action.run(),
-    })
-  })
-  menu.open({ x: event.clientX, y: event.clientY })
-}
-
 function openBackgroundMenu(event: MouseEvent) {
-  if ((event.target as HTMLElement)?.closest?.('.b3-list-item'))
+  if ((event.target as HTMLElement)?.closest?.('[data-path]'))
     return
   const menu = new Menu('siyuan-cloud-file-bg')
-  menu.addItem({
-    icon: 'iconRefresh',
-    label: tf('refresh', 'Refresh'),
-    click: () => refresh(),
-  })
+  menu.addItem({ icon: 'iconRefresh', label: tf('refresh', 'Refresh'), click: () => void refresh() })
+  menu.addItem({ icon: 'iconAdd', label: t('mountAdd'), click: () => openQuickAddMount() })
+  menu.addItem({ icon: 'iconSearch', label: tf('buildIndex', 'Build Index'), click: () => void buildIndex() })
   menu.open({ x: event.clientX, y: event.clientY })
 }
 
@@ -758,19 +1138,165 @@ function openItemMenu(event: MouseEvent, item: FsItem) {
   })
 }
 
+function onGlobalChanged() {
+  void loadMounts()
+  if (pageMode.value === 'files')
+    void refresh()
+}
+
 onMounted(() => {
-  window.addEventListener('siyuan-cloud:changed', refresh)
+  window.addEventListener('siyuan-cloud:changed', onGlobalChanged)
   window.addEventListener('keydown', onWindowKeydown)
-  gridResizeObserver = new ResizeObserver(([entry]) => {
-    gridColumnCount.value = Math.max(1, Math.floor(entry.contentRect.width / IMAGE_COLUMN_WIDTH))
-  })
-  if (contentRef.value)
-    gridResizeObserver.observe(contentRef.value)
-  locatePath('/')
+  if (contentRef.value) {
+    stageWidth.value = contentRef.value.clientWidth || 960
+    stageObserver = new ResizeObserver(([entry]) => {
+      const w = Math.round(entry.contentRect.width)
+      if (w >= 200 && Math.abs(w - stageWidth.value) >= 16)
+        stageWidth.value = w
+    })
+    stageObserver.observe(contentRef.value)
+  }
+  void loadMounts()
+  void locatePath('/')
 })
+
 onBeforeUnmount(() => {
-  window.removeEventListener('siyuan-cloud:changed', refresh)
+  window.removeEventListener('siyuan-cloud:changed', onGlobalChanged)
   window.removeEventListener('keydown', onWindowKeydown)
-  gridResizeObserver?.disconnect()
+  stageObserver?.disconnect()
+  sentinelObserver?.disconnect()
+  if (layoutRaf)
+    cancelAnimationFrame(layoutRaf)
 })
 </script>
+
+<style scoped>
+.ol-hub { height: 100%; min-height: 0; overflow: hidden; background: var(--b3-theme-background); }
+.ol-rail { width: 184px; flex-shrink: 0; border-right: 1px solid var(--b3-border-color); background: var(--b3-theme-surface); transition: width 0.14s ease; overflow: hidden; box-sizing: border-box; }
+.ol-rail--compact { width: 50px; }
+.ol-rail__body { overflow-y: auto; overflow-x: hidden; padding: 10px 8px; }
+.ol-rail--compact .ol-rail__body, .ol-rail--compact .ol-rail__foot { padding: 8px 6px; }
+.ol-rail__hd { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 6px 10px; }
+.ol-rail__label { font-size: 11px; font-weight: 600; color: var(--b3-theme-on-surface-light); }
+.ol-rail__add { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--b3-border-radius); background: transparent; color: var(--b3-theme-on-surface-light); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.ol-rail__add:hover { background: var(--b3-list-hover); color: var(--b3-theme-on-background); }
+.ol-rail__add svg { width: 14px; height: 14px; display: block; }
+.ol-rail__item { height: 34px; line-height: 34px; padding: 0 10px !important; margin: 2px 0; gap: 9px; border-radius: 6px; box-sizing: border-box; }
+.ol-rail__item.b3-list-item--focus { font-weight: 500; }
+.ol-rail--compact .ol-rail__item { width: 36px; height: 34px; padding: 0 !important; margin: 2px auto; justify-content: center; }
+.ol-rail__foot { flex-shrink: 0; border-top: 1px solid var(--b3-border-color); padding: 8px; overflow: hidden; }
+.ol-rail__svg { width: 17px; height: 17px; margin-right: 0 !important; flex-shrink: 0; color: var(--b3-theme-primary); }
+.ol-rail__dot-err { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; margin-left: auto; background: var(--b3-theme-error, #ef4444); }
+.ol-rail__cnt { font-size: 11px; color: var(--b3-theme-on-surface-light); margin-left: auto; font-variant-numeric: tabular-nums; }
+
+/* 统一全宽 16px 轨道：顶栏、筛选条、内容区左右边界严丝合缝对齐 */
+.ol-head { display: flex; align-items: center; gap: 6px; height: 42px; padding: 0 16px; flex-shrink: 0; border-bottom: 1px solid var(--b3-border-color); background: var(--b3-theme-background); box-sizing: border-box; }
+.ol-tool-btn { width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--b3-border-radius); background: transparent; color: var(--b3-theme-on-surface-light); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: background 0.12s ease, color 0.12s ease; }
+.ol-tool-btn:hover { background: var(--b3-list-hover); color: var(--b3-theme-on-background); }
+.ol-tool-btn.is-active { background: var(--b3-theme-primary-lightest); color: var(--b3-theme-primary); }
+.ol-tool-btn svg { width: 15px; height: 15px; display: block; }
+.ol-crumbs { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 2px; overflow: hidden; }
+.ol-crumb { height: 28px; padding: 0 6px; border: 0; border-radius: var(--b3-border-radius); background: transparent; color: var(--b3-theme-on-surface-light); font-size: 13px; display: inline-flex; align-items: center; gap: 5px; cursor: pointer; max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+.ol-crumb:hover { background: var(--b3-list-hover); color: var(--b3-theme-on-background); }
+.ol-crumb--active { color: var(--b3-theme-on-background); font-weight: 500; flex-shrink: 1; min-width: 0; }
+.ol-crumb span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ol-crumb svg { width: 14px; height: 14px; display: block; flex-shrink: 0; color: var(--b3-theme-primary); }
+.ol-crumb__sep { width: 11px; height: 11px; display: block; flex-shrink: 0; color: var(--b3-theme-on-surface-light); opacity: 0.55; }
+.ol-head__tools { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.ol-search { display: inline-flex; align-items: center; gap: 6px; width: 220px; height: 28px; padding: 0 6px 0 8px; border: 1px solid var(--b3-border-color); border-radius: var(--b3-border-radius); background: var(--b3-theme-background); box-sizing: border-box; margin-right: 2px; transition: border-color 0.12s ease; }
+.ol-search:focus-within { border-color: var(--b3-theme-primary); }
+.ol-search__ico { width: 14px; height: 14px; display: block; flex-shrink: 0; color: var(--b3-theme-on-surface-light); }
+.ol-search__input { flex: 1 1 0; min-width: 0; height: 100%; border: 0; padding: 0; background: transparent; color: var(--b3-theme-on-background); font-size: 12.5px; line-height: 26px; outline: none; }
+.ol-search__clear { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--b3-border-radius); background: transparent; color: var(--b3-theme-on-surface-light); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
+.ol-search__clear:hover { background: var(--b3-list-hover); color: var(--b3-theme-on-background); }
+.ol-search__clear svg { width: 11px; height: 11px; display: block; }
+
+.ol-filters { flex-shrink: 0; display: flex; align-items: center; gap: 4px; overflow-x: auto; padding: 6px 16px; border-bottom: 1px solid var(--b3-border-color); scrollbar-width: none; }
+.ol-filters::-webkit-scrollbar { display: none; }
+.ol-filter-pill { display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: var(--b3-theme-on-surface); font-size: 12px; line-height: 24px; padding: 0 10px; border-radius: var(--b3-border-radius); white-space: nowrap; flex-shrink: 0; cursor: pointer; transition: background 0.12s ease, color 0.12s ease; }
+.ol-filter-pill:hover { background: var(--b3-list-hover); }
+.ol-filter-pill--on { background: var(--b3-theme-primary-lightest); color: var(--b3-theme-primary); font-weight: 500; }
+.ol-filter-pill__cnt { font-size: 11px; opacity: 0.7; font-variant-numeric: tabular-nums; }
+
+.ol-stage { min-height: 0; overflow: auto; padding: 14px 16px 28px; box-sizing: border-box; }
+.ol-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 280px; text-align: center; }
+.ol-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ol-num { font-variant-numeric: tabular-nums; }
+
+/* 视图 1：全宽贴齐表格（与顶栏 16px 左右对齐） */
+.ol-table { border: 1px solid var(--b3-border-color); border-radius: var(--b3-border-radius); background: var(--b3-theme-background); overflow: hidden; }
+.ol-trow { display: grid; grid-template-columns: minmax(0, 1fr) 84px 96px 156px 36px; align-items: center; gap: 12px; padding: 0 14px; box-sizing: border-box; }
+.ol-trow--sel { grid-template-columns: 20px minmax(0, 1fr) 84px 96px 156px 36px; }
+.ol-trow--head { height: 36px; background: var(--b3-theme-surface); border-bottom: 1px solid var(--b3-border-color); }
+.ol-trow--item { min-height: 40px; cursor: pointer; transition: background 0.1s ease; }
+.ol-trow--item + .ol-trow--item { border-top: 1px solid var(--b3-border-color); }
+.ol-trow--item:hover { background: var(--b3-list-hover); }
+.ol-trow--item.is-focus { background: var(--b3-theme-primary-lightest); }
+.ol-th { display: inline-flex; align-items: center; gap: 4px; border: 0; padding: 0; background: transparent; color: var(--b3-theme-on-surface-light); font-size: 12px; font-weight: 500; cursor: pointer; user-select: none; }
+.ol-th:hover { color: var(--b3-theme-on-background); }
+.ol-th--static { cursor: default; }
+.ol-th--static:hover { color: var(--b3-theme-on-surface-light); }
+.ol-th--right { justify-content: flex-end; }
+.ol-th__dir { color: var(--b3-theme-primary); font-weight: 600; }
+.ol-tcell-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ol-tcell-text { display: flex; flex-direction: column; min-width: 0; gap: 1px; font-size: 13.5px; color: var(--b3-theme-on-background); }
+.ol-tcell-parent { font-size: 11.5px; color: var(--b3-theme-on-surface-light); }
+.ol-tcell-type { display: flex; align-items: center; }
+.ol-ext-tag { display: inline-block; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 4px; background: var(--b3-theme-surface); color: var(--b3-theme-on-surface-light); border: 1px solid var(--b3-border-color); }
+.ol-tcell-meta { font-size: 12px; color: var(--b3-theme-on-surface-light); text-align: right; white-space: nowrap; }
+.ol-tcell-acts { display: flex; justify-content: flex-end; opacity: 0; transition: opacity 0.12s ease; }
+.ol-trow--item:hover .ol-tcell-acts, .ol-trow--item.is-focus .ol-tcell-acts { opacity: 1; }
+
+/* 视图 2：文件夹横条 + 全宽自适应瀑布流 */
+.ol-gview { display: flex; flex-direction: column; gap: 18px; }
+.ol-gsec { display: flex; flex-direction: column; gap: 10px; }
+.ol-gsec__title { font-size: 12px; font-weight: 600; color: var(--b3-theme-on-surface-light); }
+.ol-folder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.ol-fcard { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; border: 1px solid var(--b3-border-color); border-radius: var(--b3-border-radius); background: var(--b3-theme-surface); cursor: pointer; box-sizing: border-box; transition: border-color 0.12s ease, background 0.12s ease; }
+.ol-fcard:hover { border-color: var(--b3-theme-primary-lighter); background: var(--b3-list-hover); }
+.ol-fcard.is-focus { border-color: var(--b3-theme-primary); background: var(--b3-theme-primary-lightest); }
+.ol-fcard__name { flex: 1 1 0; min-width: 0; font-size: 13px; font-weight: 500; color: var(--b3-theme-on-background); }
+.ol-fcard__act { opacity: 0; transition: opacity 0.12s ease; }
+.ol-fcard:hover .ol-fcard__act { opacity: 1; }
+
+.ol-masonry { display: flex; align-items: flex-start; gap: 12px; width: 100%; }
+.ol-masonry__col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.ol-mcard { position: relative; display: flex; flex-direction: column; border: 1px solid var(--b3-border-color); border-radius: 8px; background: var(--b3-theme-background); overflow: hidden; cursor: pointer; content-visibility: auto; contain-intrinsic-size: 220px 260px; transition: border-color 0.14s ease, box-shadow 0.14s ease; }
+.ol-mcard:hover { border-color: var(--b3-theme-primary-lighter); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06); }
+.ol-mcard.is-focus { border-color: var(--b3-theme-primary); box-shadow: 0 0 0 1px var(--b3-theme-primary); }
+.ol-mcard__chk { position: absolute; top: 8px; left: 8px; z-index: 2; }
+.ol-mcard__media { width: 100%; background: var(--b3-theme-surface); overflow: hidden; }
+.ol-mcard__media img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity 0.18s ease; }
+.ol-mcard__media img.is-loaded { opacity: 1; }
+.ol-masonry__more { display: flex; justify-content: center; padding-top: 8px; }
+.ol-mcard__video { position: relative; width: 100%; aspect-ratio: 16 / 9; background: linear-gradient(135deg, var(--b3-theme-surface) 0%, var(--b3-theme-background-light) 100%); overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.ol-mcard__video img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.ol-mcard__play { position: relative; z-index: 1; width: 38px; height: 38px; border-radius: 50%; background: rgba(0, 0, 0, 0.52); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+.ol-mcard__play svg { width: 18px; height: 18px; display: block; }
+.ol-mcard__badge { position: absolute; right: 6px; bottom: 6px; z-index: 1; font-size: 10.5px; line-height: 18px; padding: 0 5px; border-radius: 4px; background: rgba(0, 0, 0, 0.68); color: #fff; }
+.ol-mcard__doc { width: 100%; aspect-ratio: 16 / 10; background: var(--b3-theme-surface); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+.ol-mcard__ico { width: 32px !important; height: 32px !important; }
+.ol-mcard__foot { padding: 8px 10px; border-top: 1px solid var(--b3-border-color); display: flex; flex-direction: column; gap: 3px; }
+.ol-mcard__name { font-size: 12.5px; font-weight: 500; color: var(--b3-theme-on-background); }
+.ol-mcard__sub { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--b3-theme-on-surface-light); min-height: 20px; }
+.ol-mcard__copy { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--b3-theme-on-surface-light); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; opacity: 0; transition: opacity 0.12s ease, background 0.12s ease; }
+.ol-mcard:hover .ol-mcard__copy { opacity: 1; }
+.ol-mcard__copy:hover { background: var(--b3-list-hover); color: var(--b3-theme-on-background); }
+.ol-mcard__copy svg { width: 12px; height: 12px; display: block; }
+
+@media (max-width: 720px) {
+  .ol-hub { flex-direction: column !important; }
+  .ol-rail, .ol-rail--compact { display: flex !important; flex-direction: row !important; align-items: center !important; width: 100% !important; height: 40px !important; flex: 0 0 40px !important; border-right: 0; border-bottom: 1px solid var(--b3-border-color); }
+  .ol-rail__body { display: flex !important; flex-direction: row !important; align-items: center !important; padding: 0 6px !important; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .ol-rail__body .b3-list, .ol-rail__foot .b3-list { display: flex !important; flex-direction: row !important; gap: 2px; margin: 0 !important; }
+  .ol-rail__foot { border-top: 0; border-left: 1px solid var(--b3-border-color); padding: 0 4px !important; }
+  .ol-rail__hd, .ol-rail-toggle, .ol-rail__cnt, .ol-rail__dot-err { display: none !important; }
+  .ol-rail__item { height: 28px; line-height: 28px; padding: 0 8px !important; margin: 0; flex-shrink: 0; white-space: nowrap; }
+  .ol-head { padding: 0 10px; }
+  .ol-search { width: 130px; }
+  .ol-stage { padding: 10px 10px 24px; }
+  .ol-col-type, .ol-col-date { display: none !important; }
+  .ol-trow { grid-template-columns: minmax(0, 1fr) 76px 32px; }
+  .ol-trow--sel { grid-template-columns: 20px minmax(0, 1fr) 76px 32px; }
+}
+</style>

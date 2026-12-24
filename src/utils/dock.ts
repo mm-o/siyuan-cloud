@@ -1155,6 +1155,7 @@ export function useDock(plugin: Plugin) {
     togglePreviewRendererRow,
     submitDriverSmsCode,
     refreshAll,
+    refreshMounts,
     selectedStorageId,
     sectionActions,
     statusDetail,

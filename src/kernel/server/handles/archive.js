@@ -164,24 +164,6 @@ const decodeBase64Error = (value) => {
   }
 };
 
-const bytesToBase64 = (bytes) => {
-  if (!bytes || !bytes.length) return "";
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  let output = "";
-  for (let index = 0; index < bytes.length; index += 3) {
-    const a = bytes[index];
-    const hasB = index + 1 < bytes.length;
-    const hasC = index + 2 < bytes.length;
-    const b = hasB ? bytes[index + 1] : 0;
-    const c = hasC ? bytes[index + 2] : 0;
-    output += chars[a >> 2];
-    output += chars[((a & 3) << 4) | (b >> 4)];
-    output += hasB ? chars[((b & 15) << 2) | (c >> 6)] : "=";
-    output += hasC ? chars[c & 63] : "=";
-  }
-  return output;
-};
-
 const loadArchive = async ({ client, driverRuntime, getState, operation, req }) => {
   const path = normalizePath(req.path || "/");
   const entry = getState().entries[path];

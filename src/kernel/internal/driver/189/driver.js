@@ -97,10 +97,6 @@ const request189 = async (client, storage, url, {
   return check189(resp);
 };
 
-const formBody = (data) => new URLSearchParams(
-  Object.entries(data).map(([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value)]),
-).toString();
-
 const fileToObj = (file, relPath, storage, isDir) => ({
   name: file.name || basenameOf(relPath),
   path: normalizePath(relPath),

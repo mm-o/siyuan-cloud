@@ -337,5 +337,20 @@
   "openHelp": "打开说明",
   "compactView": "紧凑视图",
   "comfortView": "常规视图",
-  "done": "完成"
+  "done": "完成",
+  "allDrives": "全部网盘",
+  "mountCenter": "网盘管理",
+  "mountCenterDesc": "已挂载 {total} 个 · 正常 {healthy} 个",
+  "renewAllMounts": "全部续期",
+  "renewAllDone": "已完成全部续期并刷新状态",
+  "filterAll": "全部",
+  "filterDir": "文件夹",
+  "filterImage": "图片",
+  "filterVideo": "视频",
+  "filterAudio": "音频",
+  "filterDoc": "文档",
+  "sort": "排序",
+  "noMountsYet": "尚未挂载任何网盘，点击下方按钮立即添加并登录。",
+  "collapseRail": "收起导航栏",
+  "expandRail": "展开导航栏"
 }

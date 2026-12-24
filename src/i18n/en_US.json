@@ -337,5 +337,20 @@
   "openHelp": "Open Docs",
   "compactView": "Compact view",
   "comfortView": "Comfort view",
-  "done": "Done"
+  "done": "Done",
+  "allDrives": "All Drives",
+  "mountCenter": "Drive Manager",
+  "mountCenterDesc": "{total} mounted · {healthy} healthy",
+  "renewAllMounts": "Renew All",
+  "renewAllDone": "Renewal completed and status refreshed",
+  "filterAll": "All",
+  "filterDir": "Folders",
+  "filterImage": "Images",
+  "filterVideo": "Videos",
+  "filterAudio": "Audio",
+  "filterDoc": "Docs",
+  "sort": "Sort",
+  "noMountsYet": "No drives mounted yet. Click below to add and sign in.",
+  "collapseRail": "Collapse rail",
+  "expandRail": "Expand rail"
 }

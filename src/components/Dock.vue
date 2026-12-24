@@ -116,97 +116,8 @@
 
       <template v-else-if="currentTab === 'mounts'">
         <div class="ol-mount-list">
-          <template v-for="entry in mountEntries" :key="entry.key">
-            <DockRow v-if="entry.type === 'mount'" :icon="mountIcon(entry.item)" :title="mountPath(entry.item)" :desc="storageDescription(entry.item)" :tags="storageTags(entry.item)" :actions="mountActions(entry.item)" :open="() => openMount(entry.item)" />
-            <DockRow v-else-if="entry.type === 'add'" icon="#iconOpenListPlus" :title="t('mountAdd')" :desc="t('verifyStorageDriver')" :open="openAddMount" />
-            <div v-else class="ol-mount-form">
-            <label class="ol-field">
-              <span>{{ t('verifyMountPath') }}</span>
-              <input v-model="verifyMountPath" class="b3-text-field" type="text">
-            </label>
-            <label class="ol-field">
-              <span>{{ t('verifyStorageDriver') }}</span>
-              <select v-model="verifyDriver" class="b3-select">
-                <option v-for="driver in driverOptions" :key="driver" :value="driver">{{ driverDisplayName(driver) }}</option>
-              </select>
-            </label>
-            <small v-if="selectedStorageId">{{ t('mountEditing') }} #{{ selectedStorageId }}</small>
-            <div v-if="driverInfo" class="ol-driver-note">
-              <span class="ol-driver-note__heading">
-                <b>{{ driverDisplayName(driverInfo.config?.name || verifyDriver) }}</b>
-                <DockActionButton icon="#iconOpenListHelpCircle" :label="t('openHelp')" @run="openDriverHelpDoc(driverInfo.config?.name || verifyDriver)" />
-              </span>
-              <span class="ol-driver-note__text">{{ driverNote(driverInfo.config?.name || verifyDriver, driverInfo.config?.note || t('driverMetadataOnly')) }}</span>
-            </div>
-            <div v-if="driverQrLoginAvailable" class="ol-driver-note">
-              <button class="b3-button b3-button--outline" type="button" :disabled="mountCreating || driverVerifyPolling" @click="refreshDriverQrCode">
-                {{ driverVerifyPolling ? t('qrPolling') : t('qrRefresh') }}
-              </button>
-              <span class="ol-driver-note__text">{{ driverVerifyMessage || t('qrRefreshHelp') }}</span>
-              <img v-if="driverVerifyQrSrc" :src="driverVerifyQrSrc" :alt="t('qrScanPrompt')">
-            </div>
-            <div v-if="driverVerifySmsRequired" class="ol-driver-note ol-sms-verify">
-              <span class="ol-driver-note__text">{{ driverVerifyMessage || t('smsCodeRequired') }}</span>
-              <div class="ol-inline-action">
-                <input v-model="driverVerifySmsCode" class="b3-text-field" type="text" inputmode="numeric" autocomplete="one-time-code" :placeholder="t('smsCodePlaceholder')">
-                <button class="b3-button" type="button" :disabled="mountCreating || !driverVerifySmsCode.trim()" @click="submitDriverSmsCode">{{ t('smsVerify') }}</button>
-              </div>
-            </div>
-            <div class="ol-driver-fields">
-              <template v-for="row in driverFormRows" :key="row.key">
-                <button v-if="row.more" class="b3-list-item b3-list-item--narrow" type="button" @pointerdown.prevent.stop @click.stop="mountMoreOpen = !mountMoreOpen">
-                  <span class="b3-list-item__text">{{ t('optionalFields') }}</span>
-                  <span class="b3-list-item__meta b3-list-item__meta--ellipsis">{{ t('additionJsonShort') }}</span>
-                  <span class="b3-list-item__action ol-fold-action" :aria-label="mountMoreOpen ? t('collapse') : t('expand')">
-                    <svg class="b3-list-item__arrow" :class="{ 'b3-list-item__arrow--open': mountMoreOpen }"><use xlink:href="#iconOpenListChevronRight" /></svg>
-                  </span>
-                </button>
-                <label v-else-if="row.field" :class="row.field.type === 'bool' ? 'b3-list-item b3-list-item--narrow' : 'ol-field'">
-                  <span :class="{ 'b3-list-item__text': row.field.type === 'bool' }" :title="row.field.name">{{ fieldLabel(row.field) }}{{ row.field.required ? ' *' : '' }}</span>
-                  <select v-if="row.field.type === 'select'" v-model="driverForm[row.field.name]" class="b3-select">
-                    <option v-for="option in fieldOptions(row.field)" :key="option" :value="option">{{ fieldOptionLabel(row.field, option) }}</option>
-                  </select>
-                  <input v-else-if="row.field.type === 'bool'" v-model="driverForm[row.field.name]" class="b3-switch fn__flex-center" type="checkbox">
-                  <span v-else-if="isSecretField(row.field)" class="ol-secret-field">
-                    <input
-                      v-model="driverForm[row.field.name]"
-                      class="b3-text-field"
-                      :type="driverInputType(row.field)"
-                    >
-                    <button
-                      class="block__icon block__icon--show ariaLabel"
-                      type="button"
-                      :aria-label="secretVisible[row.field.name] ? t('hide') : t('show')"
-                      @click.stop="toggleSecret(row.field.name)"
-                    >
-                      <svg><use :xlink:href="secretVisible[row.field.name] ? '#iconOpenListEyeOff' : '#iconOpenListEye'" /></svg>
-                    </button>
-                  </span>
-                  <input
-                    v-else
-                    v-model="driverForm[row.field.name]"
-                    class="b3-text-field"
-                    :type="driverInputType(row.field)"
-                    :step="row.field.type === 'float' ? '0.1' : undefined"
-                  >
-                  <small v-if="fieldHelp(row.field)">{{ fieldHelp(row.field) }}</small>
-                </label>
-              </template>
-              <template v-if="mountMoreOpen">
-                <textarea v-model="verifyAddition" class="b3-text-field ol-addition" spellcheck="false" :placeholder="t('additionJson')" />
-                <div class="ol-addition-actions">
-                  <button class="b3-button b3-button--outline" type="button" @click="importAddition">{{ t('driverConfigImport') }}</button>
-                  <button class="b3-button b3-button--outline" type="button" @click="exportAddition">{{ t('driverConfigExport') }}</button>
-                </div>
-              </template>
-            </div>
-            <div class="ol-mount-form__actions">
-              <button class="b3-button b3-button--outline" type="button" @click="closeMountForm">{{ t('cancel') }}</button>
-              <button class="b3-button" type="button" :disabled="mountCreating" @click="submitMount">{{ mountCreating ? t('mountCreating') : selectedStorageId ? t('mountUpdate') : t('mountAdd') }}</button>
-            </div>
-            <small v-if="mountCreateResult" class="ol-mount-form__result" :class="{ 'ft__error': !mountCreateOk }">{{ mountCreateResult }}</small>
-            </div>
-          </template>
+          <DockRow v-for="item in verifyStorages" :key="item.id || item.mount_path" :icon="mountIcon(item)" :title="mountPath(item)" :desc="storageDescription(item)" :tags="storageTags(item)" :actions="mountActions(item)" :open="() => openMount(item)" />
+          <DockRow icon="#iconOpenListPlus" :title="t('mountAdd')" :desc="t('verifyStorageDriver')" :open="openAddDialog" />
         </div>
       </template>
     </main>
@@ -227,6 +138,7 @@ import {
 } from 'vue'
 import { showMessage } from 'siyuan'
 import { usePlugin } from '@/main'
+import { openMountDialog } from '@/utils/mount_dialog'
 import {
   fsList,
   resolveOpenListFile,
@@ -366,53 +278,26 @@ const DockRow = (props: any, { attrs, slots }: any) => {
 }
 
 const plugin = usePlugin()
+const dock = useDock(plugin)
 
 const {
   builtinPreviewRenderers,
   builtinPreviewTags,
-  closeMountForm,
   configText,
   currentTab,
   deleteMount,
   dockCompactViews,
-  driverDisplayName,
-  driverFields,
-  driverForm,
-  driverInfo,
-  driverOptions,
-  driverNote,
-  driverQrLoginAvailable,
-  driverVerifyMessage,
-  driverVerifyPolling,
-  driverVerifyQrSrc,
-  driverVerifySmsCode,
-  driverVerifySmsRequired,
-  exportAddition,
   extensionPreviewRenderers,
   externalPreviews,
-  fieldHelp,
-  fieldLabel,
-  fieldOptionLabel,
-  fieldOptions,
-  importAddition,
-  mountCreateOk,
-  mountCreateResult,
-  mountCreating,
-  mountFormOpen,
-  openAddMount,
   docItems,
-  openDriverHelpDoc,
   openFileManager,
-  openEditMount,
   previewModuleActions,
   previewModuleDescription,
   previewModuleStatus,
   previewModuleTags,
   previewRendererActions,
   previewRendererTags,
-  refreshDriverQrCode,
-  submitDriverSmsCode,
-  selectedStorageId,
+  refreshMounts,
   sectionActions,
   statusDetail,
   statusIcon,
@@ -423,16 +308,12 @@ const {
   storageSyncLabel,
   storageSyncTags,
   storageTags,
-  submitMount,
   t,
   tabs,
   toggleMount,
   togglePreviewRendererRow,
-  verifyAddition,
-  verifyDriver,
-  verifyMountPath,
   verifyStorages,
-} = useDock(plugin)
+} = dock
 
 const activeTool = ref('')
 const builtinPreviewOpen = ref(false)
@@ -518,26 +399,14 @@ watch(currentTab, (tab) => {
   if (tab !== 'tools')
     closeTool()
 })
-const driverFormRows = computed(() => {
-  const primary = driverFields.value.filter(field => field.required)
-  const primaryNames = new Set(primary.map(field => field.name))
-  const optional = driverFields.value.filter(field => !primaryNames.has(field.name))
-  return [
-    ...primary.map(field => ({ key: field.name, field })),
-    ...(optional.length ? [{ key: '__more', more: true }] : []),
-    ...(mountMoreOpen.value ? optional.map(field => ({ key: field.name, field })) : []),
-  ]
-})
 
 const mountPath = (item: any) => normalizePath(item?.mount_path || item?.path || '/')
 const mountIcon = (item: any) => openListDriverIconHref(String(item?.driver || item?.type || ''))
-const mountEntries = computed(() => [
-  ...verifyStorages.value.flatMap(item => [{ type: 'mount', key: item.id || item.mount_path, item }, ...(mountFormOpen.value && Number(item.id) === selectedStorageId.value ? [{ type: 'form', key: 'form' }] : [])]),
-  mountFormOpen.value && !selectedStorageId.value ? { type: 'form', key: 'form' } : { type: 'add', key: 'add' },
-])
 const LOADING_ROW = '<li class="b3-list-item"><span class="b3-list-item__toggle fn__hidden"></span><span class="b3-list-item__text"><span class="ol-loading"></span></span></li>'
 const openMount = (item: any) => openFileManager(mountPath(item))
-const mountActions = (item: any) => [{ key: 'edit', icon: '#iconOpenListPencil', label: t('mountEdit'), run: () => openEditMount(item) }, { key: 'toggle', icon: item.disabled ? '#iconOpenListEye' : '#iconOpenListEyeOff', label: item.disabled ? t('mountEnable') : t('mountDisable'), run: () => toggleMount(item) }, { key: 'delete', icon: '#iconOpenListTrash2', label: t('mountDelete'), run: () => deleteMount(item) }]
+const openAddDialog = () => openMountDialog({ plugin, onSaved: () => void refreshMounts() })
+const openEditDialog = (item: any) => openMountDialog({ plugin, storage: item, onSaved: () => void refreshMounts() })
+const mountActions = (item: any) => [{ key: 'edit', icon: '#iconOpenListPencil', label: t('mountEdit'), run: () => openEditDialog(item) }, { key: 'toggle', icon: item.disabled ? '#iconOpenListEye' : '#iconOpenListEyeOff', label: item.disabled ? t('mountEnable') : t('mountDisable'), run: () => toggleMount(item) }, { key: 'delete', icon: '#iconOpenListTrash2', label: t('mountDelete'), run: () => deleteMount(item) }]
 
 const rootItems = ref<DockTreeItem[]>([])
 const childrenByPath = ref<Record<string, DockTreeItem[]>>({})
@@ -545,22 +414,9 @@ const expandedPaths = ref<string[]>([])
 const selectedTreePaths = ref<string[]>([])
 const currentProvider = ref('')
 const loadingPath = ref('')
-const mountMoreOpen = ref(false)
-const secretVisible = ref<Record<string, boolean>>({})
 const loading = ref(false)
 const lastError = ref('')
 const emptyText = computed(() => lastError.value || t('rootEmpty'))
-function isSecretField(field: any) {
-  return field?.type === 'password' || /(?:password|passwd|pwd|token|secret|cookie|private)/i.test(String(field?.name || ''))
-}
-function driverInputType(field: any) {
-  if (field?.type === 'number' || field?.type === 'float')
-    return 'number'
-  return isSecretField(field) && !secretVisible.value[field.name] ? 'password' : 'text'
-}
-function toggleSecret(name: string) {
-  secretVisible.value[name] = !secretVisible.value[name]
-}
 const treeHtml = computed(() => {
   if (loading.value && !rootItems.value.length)
     return `<ul class="b3-list b3-list--background">${LOADING_ROW}</ul>`
