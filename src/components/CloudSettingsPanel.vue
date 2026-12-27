@@ -394,7 +394,7 @@
 
 <script setup lang="ts">
 import { confirm, showMessage } from 'siyuan'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { usePlugin } from '@/main'
 import { indexBuild, indexClear, indexProgress, indexStop, indexUpdate } from '@/utils/api'
 import {
@@ -415,6 +415,21 @@ import {
 } from '@/utils/external_open'
 import { formatModified } from '@/utils/file_ui'
 import { openListDriverIconHref } from '@/utils/icon'
+import {
+  BUILTIN_PREVIEW_RENDERERS,
+  emptyPreviewModuleStatus,
+  getPreviewModuleStatus,
+  installPreviewModule,
+  isPreviewRendererEnabled,
+  togglePreviewRenderer,
+  uninstallPreviewModule,
+  type PreviewModuleStatus,
+  type PreviewProviderKey,
+} from '@/utils/preview_modules'
+
+const props = defineProps<{
+  initialTab?: string
+}>()
 
 type SettingsTabId = 'index' | 'external' | 'preview' | 'backup' | 'system'
 
@@ -433,16 +448,8 @@ const VALID_TABS: SettingsTabId[] = ['index', 'external', 'preview', 'backup', '
 
 const plugin = usePlugin()
 const {
-  builtinPreviewRenderers,
-  builtinPreviewTags,
-  currentTab,
   docItems,
-  extensionPreviewRenderers,
-  previewModuleActions,
-  previewModuleDescription,
-  previewModuleStatus,
-  previewModuleTags,
-  refreshAll,
+  refreshMounts,
   statusDetail,
   statusTitle,
   storageInfo,
@@ -450,9 +457,142 @@ const {
   storageSyncLabel,
   storageSyncTags,
   t,
-  togglePreviewRendererRow,
   verifyStorages,
 } = useDock(plugin)
+
+const previewModuleStatus = ref<PreviewModuleStatus>(emptyPreviewModuleStatus())
+const previewModuleStage = ref('')
+const previewRendererStateVersion = ref(0)
+
+async function refreshPreviewModules() {
+  previewRendererStateVersion.value += 1
+  previewModuleStatus.value = await getPreviewModuleStatus(true)
+}
+
+function togglePreviewRendererRow(provider: PreviewProviderKey, id: string) {
+  togglePreviewRenderer(provider, id)
+  previewRendererStateVersion.value += 1
+}
+
+const builtinPreviewRenderers = computed(() => {
+  void previewRendererStateVersion.value
+  return BUILTIN_PREVIEW_RENDERERS.map((item) => {
+    const enabled = isPreviewRendererEnabled('builtin', item.id)
+    return {
+      id: item.id,
+      icon: item.icon || '#iconOpenListFileTextLine',
+      title: item.labelKey ? t(item.labelKey) : item.id,
+      desc: item.exts.join(', '),
+      count: item.exts.length,
+      enabled,
+    }
+  })
+})
+
+const builtinPreviewTags = computed(() => {
+  const total = builtinPreviewRenderers.value.length
+  const enabledCount = builtinPreviewRenderers.value.filter(item => item.enabled).length
+  return [
+    { key: 'builtin', text: t('previewNativeTag'), className: 'b3-chip--success' },
+    { key: 'enabled', text: `${enabledCount}/${total}`, className: enabledCount === total ? 'b3-chip--info' : 'b3-chip--warning' },
+  ]
+})
+
+const extensionPreviewRenderers = computed(() => {
+  void previewRendererStateVersion.value
+  return previewModuleStatus.value.renderers.map((renderer) => {
+    const enabled = isPreviewRendererEnabled('file-viewer', renderer.id)
+    return {
+      id: renderer.id,
+      icon: '#iconOpenListFileTextLine',
+      title: renderer.id,
+      desc: renderer.exts.join(', '),
+      count: renderer.exts.length,
+      enabled,
+    }
+  })
+})
+
+async function installPreviewModuleRow() {
+  if (previewModuleStatus.value.installing)
+    return
+  previewModuleStatus.value.installing = true
+  previewModuleStage.value = ''
+  try {
+    const payload = await installPreviewModule((stage) => {
+      previewModuleStage.value = stage
+    })
+    if (payload.code !== 200)
+      throw new Error(payload.message || `Siyuan Cloud code ${payload.code}`)
+    if (payload.data)
+      previewModuleStatus.value = payload.data
+    showMessage(t('previewModuleInstalled'))
+  } catch (error) {
+    showMessage(error instanceof Error ? error.message : String(error), 4000, 'error')
+  } finally {
+    previewModuleStatus.value.installing = false
+    previewModuleStage.value = ''
+  }
+}
+
+async function uninstallPreviewModuleRow() {
+  if (previewModuleStatus.value.installing)
+    return
+  previewModuleStatus.value.installing = true
+  try {
+    const payload = await uninstallPreviewModule()
+    if (payload.code !== 200)
+      throw new Error(payload.message || `Siyuan Cloud code ${payload.code}`)
+    previewModuleStatus.value = emptyPreviewModuleStatus()
+    showMessage(t('previewModuleUninstalled'))
+  } catch (error) {
+    showMessage(error instanceof Error ? error.message : String(error), 4000, 'error')
+  } finally {
+    previewModuleStatus.value.installing = false
+  }
+}
+
+const previewModuleDescription = computed(() => {
+  const mod = previewModuleStatus.value
+  if (mod.installing)
+    return previewModuleStage.value ? `${t('previewModuleInstalling')} (${previewModuleStage.value})` : t('previewModuleInstalling')
+  if (!mod.installed)
+    return t('previewModuleNotInstalledDesc')
+  const extCount = mod.exts.length
+  return extCount
+    ? `${mod.source} · ${extCount} ${t('previewModuleFormatCount')}`
+    : mod.source
+})
+
+const previewModuleTags = computed(() => {
+  const mod = previewModuleStatus.value
+  if (mod.installing)
+    return [{ key: 'status', text: t('previewModuleInstalling'), className: 'b3-chip--info' }]
+  if (!mod.installed)
+    return [{ key: 'status', text: t('previewModuleMissing'), className: 'b3-chip--warning' }]
+  const total = extensionPreviewRenderers.value.length
+  const enabledCount = extensionPreviewRenderers.value.filter(item => item.enabled).length
+  return [
+    { key: 'status', text: t('previewModuleReady'), className: 'b3-chip--success' },
+    ...(mod.version ? [{ key: 'version', text: `v${mod.version}`, className: 'b3-chip--info' }] : []),
+    ...(total ? [{ key: 'enabled', text: `${enabledCount}/${total}`, className: enabledCount === total ? 'b3-chip--info' : 'b3-chip--warning' }] : []),
+  ]
+})
+
+const previewModuleActions = computed(() => {
+  const mod = previewModuleStatus.value
+  return [
+    {
+      key: 'install',
+      icon: mod.installed ? '#iconOpenListRefreshCw' : '#iconOpenListDownload',
+      label: mod.installed ? t('previewModuleUpdateLatest') : t('previewModuleInstallLatest'),
+      run: () => installPreviewModuleRow(),
+    },
+    ...(mod.installed
+      ? [{ key: 'uninstall', icon: '#iconOpenListTrash2', label: t('previewModuleUninstall'), run: () => uninstallPreviewModuleRow() }]
+      : []),
+  ]
+})
 
 const tf = (key: string, fallback: string) => {
   const value = (plugin.i18n as Record<string, string>)?.[key]
@@ -460,7 +600,13 @@ const tf = (key: string, fallback: string) => {
 }
 
 const savedTab = localStorage.getItem(SETTINGS_TAB_KEY) as SettingsTabId | null
-const activeTab = ref<SettingsTabId>(savedTab && VALID_TABS.includes(savedTab) ? savedTab : 'index')
+const resolveInitialTab = (tab?: string): SettingsTabId =>
+  tab && VALID_TABS.includes(tab as SettingsTabId)
+    ? tab as SettingsTabId
+    : savedTab && VALID_TABS.includes(savedTab)
+      ? savedTab
+      : 'index'
+const activeTab = ref<SettingsTabId>(resolveInitialTab(props.initialTab))
 const builtinOpen = ref(false)
 const extOpen = ref(false)
 
@@ -469,7 +615,14 @@ function selectTab(id: SettingsTabId) {
   localStorage.setItem(SETTINGS_TAB_KEY, id)
   if (id === 'index')
     void refreshIndexProgress()
+  else if (id === 'preview')
+    void refreshPreviewModules()
 }
+
+watch(() => props.initialTab, (tab) => {
+  if (tab && VALID_TABS.includes(tab as SettingsTabId))
+    selectTab(tab as SettingsTabId)
+})
 
 /* ---------- 1. 搜索索引状态与实时轮询 ---------- */
 const indexState = ref<IndexProgressState>({
@@ -737,7 +890,7 @@ async function confirmImportBackup() {
   try {
     const res = await applyConfigBackup(pendingBackup.value.config, importMode.value)
     pendingBackup.value = null
-    await refreshAll()
+    await refreshMounts()
     externalRules.value = await loadExternalOpenRules(true)
     showMessage(`${t('configImported')} (${res.storages ?? 0})`)
   } catch (error) {
@@ -772,8 +925,8 @@ const settingsTabs = computed<Array<{ id: SettingsTabId; icon: string; labelKey:
 ])
 
 onMounted(() => {
-  currentTab.value = 'tools'
   void refreshIndexProgress()
+  void refreshPreviewModules()
   void loadExternalOpenRules(true).then((rules) => {
     externalRules.value = rules
   })

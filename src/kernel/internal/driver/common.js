@@ -93,7 +93,7 @@ export const persistAddition = async (storage) => {
   if (storage?.saveDriverStorage) await storage.saveDriverStorage(storage.addition_json);
 };
 
-export const createStorageCache = ({ ttl = 5 * 60 * 1000, linkTtl = 30 * 60 * 1000 } = {}) => {
+export const createStorageCache = ({ ttl = 5 * 60 * 1000, linkTtl = 30 * 60 * 1000, maxEntries = 500 } = {}) => {
   const list = new Map();
   const file = new Map();
   const link = new Map();
@@ -101,9 +101,19 @@ export const createStorageCache = ({ ttl = 5 * 60 * 1000, linkTtl = 30 * 60 * 10
   const cached = async (map, key, producer, ttlMs = ttl) => {
     const now = Date.now();
     const hit = map.get(key);
-    if (hit && hit.expires > now) return hit.value;
+    if (hit && hit.expires > now) {
+      map.delete(key);
+      map.set(key, hit);
+      return hit.value;
+    }
+    if (hit) map.delete(key);
     const value = await producer();
     map.set(key, { value, expires: now + ttlMs });
+    while (map.size > maxEntries) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey === undefined) break;
+      map.delete(oldestKey);
+    }
     return value;
   };
   const clear = (storage) => {

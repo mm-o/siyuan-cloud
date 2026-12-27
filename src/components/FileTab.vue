@@ -39,6 +39,36 @@
             <i v-if="!railCollapsed && !isMountHealthy(mount)" class="ol-rail__dot-err" :title="String(mount.status || '')" />
           </li>
         </ul>
+
+        <template v-if="pinnedDirs.length">
+          <div v-if="!railCollapsed" class="ol-rail__hd ol-rail__hd--sub">
+            <span class="ol-rail__label">{{ t('pinnedDirs') }}</span>
+          </div>
+          <ul class="b3-list b3-list--background" style="padding:0">
+            <li
+              v-for="dir in pinnedDirs"
+              :key="dir"
+              :class="['b3-list-item b3-list-item--narrow ol-rail__item ol-rail__pin ariaLabel', pageMode === 'files' && currentPath === dir && 'b3-list-item--focus']"
+              data-position="east"
+              :aria-label="railCollapsed ? pinnedDirLabel(dir) : dir"
+              @click="openDrivePath(dir)"
+              @contextmenu.prevent.stop="openPinnedDirMenu($event, dir)"
+            >
+              <svg class="b3-list-item__graphic ol-rail__svg"><use xlink:href="#iconOpenListPin" /></svg>
+              <span v-if="!railCollapsed" class="b3-list-item__text">{{ pinnedDirLabel(dir) }}</span>
+              <button
+                v-if="!railCollapsed"
+                class="ol-rail__unpin ariaLabel"
+                type="button"
+                data-position="east"
+                :aria-label="t('unpinDir')"
+                @click.stop="togglePinDir(dir)"
+              >
+                <svg><use xlink:href="#iconOpenListX" /></svg>
+              </button>
+            </li>
+          </ul>
+        </template>
       </div>
 
       <div class="ol-rail__foot">
@@ -80,14 +110,25 @@
         </button>
 
         <button
-          v-if="pageMode === 'files' && currentPath !== '/'"
+          v-if="pageMode === 'files' && (canGoBack || currentPath !== '/')"
           class="ol-tool-btn ariaLabel"
           type="button"
           data-position="south"
-          :aria-label="tf('parentFolder', 'Parent Folder')"
-          @click="goPath(parentPath(currentPath))"
+          :aria-label="canGoBack ? t('historyBack') : tf('parentFolder', 'Parent Folder')"
+          @click="canGoBack ? goBack() : goPath(parentPath(currentPath))"
         >
           <svg><use xlink:href="#iconOpenListArrowLeft" /></svg>
+        </button>
+
+        <button
+          v-if="pageMode === 'files' && canGoForward"
+          class="ol-tool-btn ariaLabel"
+          type="button"
+          data-position="south"
+          :aria-label="t('historyForward')"
+          @click="goForward"
+        >
+          <svg><use xlink:href="#iconOpenListArrowRight" /></svg>
         </button>
 
         <span class="ol-head__div" aria-hidden="true" />
@@ -165,6 +206,16 @@
             </button>
           </div>
 
+          <button
+            v-if="currentPath !== '/'"
+            :class="['ol-tool-btn ariaLabel', isCurrentPinned && 'is-active']"
+            type="button"
+            data-position="south"
+            :aria-label="isCurrentPinned ? t('unpinDir') : t('pinDir')"
+            @click="togglePinDir(currentPath)"
+          >
+            <svg><use xlink:href="#iconOpenListPin" /></svg>
+          </button>
           <button
             :class="['ol-tool-btn ariaLabel', selectionMode && 'is-active']"
             type="button"
@@ -255,7 +306,7 @@
           @changed="onMountsChanged"
         />
 
-        <CloudSettingsPanel v-else-if="pageMode === 'settings'" key="page-settings" />
+        <CloudSettingsPanel v-else-if="pageMode === 'settings'" key="page-settings" :initial-tab="settingsInitialTab" />
 
         <!-- 加载态：与当前视图同构的流光骨架动画 -->
         <div v-else-if="loading && viewMode === 'list'" key="page-loading-list" class="ol-table">
@@ -609,10 +660,88 @@ type SortKey = 'name' | 'size' | 'modified'
 const plugin = usePlugin()
 const VIEW_MODE_KEY = 'siyuan-cloud-file-view-mode'
 const RAIL_COLLAPSED_KEY = 'siyuan-cloud-tab-rail-collapsed'
+const PINNED_DIRS_KEY = 'siyuan-cloud-pinned-dirs'
 
 const pageMode = ref<'files' | 'mounts' | 'settings'>('files')
+const settingsInitialTab = ref('')
 const railCollapsed = ref(localStorage.getItem(RAIL_COLLAPSED_KEY) === '1')
 const mounts = ref<any[]>([])
+const pinnedDirs = ref<string[]>(readPinnedDirs())
+const historyStack = ref<string[]>([])
+const historyIndex = ref(-1)
+const scrollByPath = new Map<string, number>()
+
+function readPinnedDirs(): string[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PINNED_DIRS_KEY) || '[]')
+    return Array.isArray(parsed) ? parsed.map(p => normalizePath(String(p || ''))).filter(p => p && p !== '/') : []
+  } catch {
+    return []
+  }
+}
+
+function savePinnedDirs(next: string[]) {
+  pinnedDirs.value = next
+  try {
+    localStorage.setItem(PINNED_DIRS_KEY, JSON.stringify(next))
+  } catch {}
+}
+
+const isCurrentPinned = computed(() => currentPath.value !== '/' && pinnedDirs.value.includes(currentPath.value))
+const canGoBack = computed(() => historyIndex.value > 0)
+const canGoForward = computed(() => historyIndex.value >= 0 && historyIndex.value < historyStack.value.length - 1)
+
+function pinnedDirLabel(path: string) {
+  return path.split('/').filter(Boolean).pop() || path
+}
+
+function togglePinDir(path: string) {
+  const clean = normalizePath(path)
+  if (!clean || clean === '/')
+    return
+  if (pinnedDirs.value.includes(clean)) {
+    savePinnedDirs(pinnedDirs.value.filter(p => p !== clean))
+    showMessage(t('unpinDir'), 1500)
+  } else {
+    savePinnedDirs([...pinnedDirs.value, clean])
+    showMessage(t('pinDir'), 1500)
+  }
+}
+
+function openPinnedDirMenu(event: MouseEvent, dir: string) {
+  const menu = new Menu('siyuan-cloud-pinned-dir')
+  menu.addItem({ icon: 'iconFolder', label: t('open'), click: () => void openDrivePath(dir) })
+  menu.addItem({ icon: 'iconClose', label: t('unpinDir'), click: () => togglePinDir(dir) })
+  menu.open({ x: event.clientX, y: event.clientY })
+}
+
+async function goBack() {
+  if (!canGoBack.value)
+    return
+  const nextIndex = historyIndex.value - 1
+  if (await goPath(historyStack.value[nextIndex], { recordHistory: false }))
+    historyIndex.value = nextIndex
+}
+
+async function goForward() {
+  if (!canGoForward.value)
+    return
+  const nextIndex = historyIndex.value + 1
+  if (await goPath(historyStack.value[nextIndex], { recordHistory: false }))
+    historyIndex.value = nextIndex
+}
+
+function onWindowMouseUp(event: MouseEvent) {
+  if (pageMode.value !== 'files' || !contentRef.value?.matches(':hover'))
+    return
+  if (event.button === 3) {
+    event.preventDefault()
+    void goBack()
+  } else if (event.button === 4) {
+    event.preventDefault()
+    void goForward()
+  }
+}
 
 const currentPath = ref('/')
 const searchInput = ref('')
@@ -974,14 +1103,67 @@ function onWindowKeydown(event: KeyboardEvent) {
     selectAllItems()
     return
   }
-  if (event.key === 'Escape' && selectionMode.value) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
     event.preventDefault()
-    clearSelectionMode()
+    searchInputRef.value?.focus()
+    searchInputRef.value?.select()
     return
   }
-  if (event.key === 'Enter' && selectedItems.value.length === 1) {
+  if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
     event.preventDefault()
-    openFile(selectedItems.value[0])
+    searchInputRef.value?.focus()
+    return
+  }
+  if (event.altKey && event.key === 'ArrowLeft') {
+    event.preventDefault()
+    void goBack()
+    return
+  }
+  if (event.altKey && event.key === 'ArrowRight') {
+    event.preventDefault()
+    void goForward()
+    return
+  }
+  if (event.key === 'Backspace' && currentPath.value !== '/') {
+    event.preventDefault()
+    void goPath(parentPath(currentPath.value))
+    return
+  }
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    const list = filteredItems.value
+    if (!list.length)
+      return
+    event.preventDefault()
+    const paths = list.map(itemPath)
+    const curIdx = focusPath.value ? paths.indexOf(focusPath.value) : -1
+    const delta = event.key === 'ArrowDown' ? 1 : -1
+    const nextIdx = curIdx < 0 ? (delta > 0 ? 0 : list.length - 1) : Math.max(0, Math.min(list.length - 1, curIdx + delta))
+    focusPath.value = paths[nextIdx]
+    nextTick(() => {
+      document.querySelector(`.siyuan-cloud-file-tab [data-path="${CSS.escape(focusPath.value)}"]`)?.scrollIntoView({ block: 'nearest' })
+    })
+    return
+  }
+  if (event.key === 'Escape') {
+    if (selectionMode.value) {
+      event.preventDefault()
+      clearSelectionMode()
+    } else if (focusPath.value) {
+      event.preventDefault()
+      focusPath.value = ''
+    }
+    return
+  }
+  const activeItem = (focusPath.value ? filteredItems.value.find(item => itemPath(item) === focusPath.value) : null)
+    || (selectedItems.value.length === 1 ? selectedItems.value[0] : null)
+  if (event.key === 'Enter' && activeItem) {
+    event.preventDefault()
+    void openFile(activeItem)
+    return
+  }
+  if (event.key === ' ' && activeItem && !activeItem.is_dir) {
+    event.preventDefault()
+    void openFile(activeItem)
   }
 }
 
@@ -1136,10 +1318,19 @@ async function locatePath(path = '') {
   document.querySelector(`.siyuan-cloud-file-tab [data-path="${CSS.escape(target)}"]`)?.scrollIntoView({ block: 'center' })
 }
 
-defineExpose({ openPath: locatePath })
+function openSettings(tab = '') {
+  if (tab)
+    settingsInitialTab.value = tab
+  pageMode.value = 'settings'
+}
 
-async function goPath(path: string) {
+defineExpose({ openPath: locatePath, openSettings })
+
+async function goPath(path: string, options: { recordHistory?: boolean } = {}) {
+  const { recordHistory = true } = options
   const nextPath = normalizePath(path || '/')
+  if (contentRef.value && currentPath.value)
+    scrollByPath.set(currentPath.value, contentRef.value.scrollTop)
   await showLoading()
   const payload = await fsList(nextPath, '', 1, 0)
   loading.value = false
@@ -1148,6 +1339,13 @@ async function goPath(path: string) {
     return false
   }
   currentPath.value = nextPath
+  if (recordHistory) {
+    const currentHead = historyStack.value[historyIndex.value]
+    if (currentHead !== nextPath) {
+      historyStack.value = [...historyStack.value.slice(0, historyIndex.value + 1), nextPath].slice(-50)
+      historyIndex.value = historyStack.value.length - 1
+    }
+  }
   currentProvider.value = String(payload.data?.provider || '')
   items.value = payload.data?.content || []
   searchInput.value = ''
@@ -1157,6 +1355,8 @@ async function goPath(path: string) {
   focusPath.value = ''
   clearSelection()
   await nextTick()
+  if (contentRef.value)
+    contentRef.value.scrollTop = scrollByPath.get(nextPath) || 0
   observeSentinel()
   return true
 }
@@ -1247,6 +1447,7 @@ function onGlobalChanged() {
 onMounted(() => {
   window.addEventListener('siyuan-cloud:changed', onGlobalChanged)
   window.addEventListener('keydown', onWindowKeydown)
+  window.addEventListener('mouseup', onWindowMouseUp)
   if (contentRef.value) {
     stageWidth.value = contentRef.value.clientWidth || 960
     stageObserver = new ResizeObserver(([entry]) => {
@@ -1264,6 +1465,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('siyuan-cloud:changed', onGlobalChanged)
   window.removeEventListener('keydown', onWindowKeydown)
+  window.removeEventListener('mouseup', onWindowMouseUp)
   stageObserver?.disconnect()
   sentinelObserver?.disconnect()
   if (layoutRaf)
@@ -1278,6 +1480,11 @@ onBeforeUnmount(() => {
 .ol-rail__body { overflow-y: auto; overflow-x: hidden; padding: 10px 8px; }
 .ol-rail--compact .ol-rail__body, .ol-rail--compact .ol-rail__foot { padding: 8px 6px; }
 .ol-rail__hd { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 6px 10px; }
+.ol-rail__hd--sub { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--b3-border-color); }
+.ol-rail__pin .ol-rail__unpin { opacity: 0; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--b3-border-radius); background: transparent; color: var(--b3-theme-on-surface-light); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: opacity var(--ol-t-fast) var(--ol-ease), background var(--ol-t-fast) var(--ol-ease), color var(--ol-t-fast) var(--ol-ease); }
+.ol-rail__pin:hover .ol-rail__unpin { opacity: 1; }
+.ol-rail__pin .ol-rail__unpin:hover { background: var(--b3-list-hover); color: var(--b3-theme-on-background); }
+.ol-rail__pin .ol-rail__unpin svg { width: 12px; height: 12px; display: block; }
 .ol-rail__label { font-size: 11px; font-weight: 600; color: var(--b3-theme-on-surface-light); }
 .ol-rail__add { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--b3-border-radius); background: transparent; color: var(--b3-theme-on-surface-light); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background var(--ol-t-fast) var(--ol-ease), color var(--ol-t-fast) var(--ol-ease), transform var(--ol-t-fast) var(--ol-ease); }
 .ol-rail__add:hover { background: var(--b3-list-hover); color: var(--b3-theme-on-background); }

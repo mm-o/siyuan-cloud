@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { zipSync } from "fflate";
 import { signAwsV4 } from "../src/kernel/internal/driver/aws4.js";
-import { normalizeAdditionCredentials, withRefreshLock } from "../src/kernel/internal/driver/common.js";
+import { createStorageCache, normalizeAdditionCredentials, withRefreshLock } from "../src/kernel/internal/driver/common.js";
+import { createSearchIndex } from "../src/kernel/internal/search/index.js";
+import { loadState, saveState } from "../src/kernel/internal/state.js";
 import { proxy } from "../src/kernel/server/common/proxy.js";
 
 const storageData = new Map();
@@ -451,6 +453,104 @@ for (const [method, path] of [
 
   const deleted = await json({ body: { id: sid }, method: "POST", path: "/api/admin/storage/delete" });
   assert.equal(deleted.code, 200);
+}
+
+// 10. Storage cache LRU capacity bound
+{
+  const cache = createStorageCache({ ttl: 60_000, maxEntries: 2 });
+  const st = { id: 1, mount_path: "/c" };
+  let calls = 0;
+  assert.equal(await cache.list(st, "a", async () => (++calls, "A")), "A");
+  assert.equal(await cache.list(st, "b", async () => (++calls, "B")), "B");
+  // Touch "a" so "b" becomes least recently used
+  assert.equal(await cache.list(st, "a", async () => (++calls, "A2")), "A");
+  assert.equal(calls, 2);
+  // Adding "c" evicts "b"
+  assert.equal(await cache.list(st, "c", async () => (++calls, "C")), "C");
+  assert.equal(await cache.list(st, "a", async () => (++calls, "A3")), "A");
+  assert.equal(calls, 3);
+  assert.equal(await cache.list(st, "b", async () => (++calls, "B2")), "B2");
+  assert.equal(calls, 4);
+}
+
+// 11. Search index v2 compact codec, 2-gram ranking, and disable_index skip
+{
+  const mem = new Map();
+  const mockStorage = {
+    async get(p) {
+      if (!mem.has(p)) throw new Error("not found");
+      const raw = mem.get(p);
+      return { async text() { return raw; }, async json() { return JSON.parse(raw); } };
+    },
+    async put(p, content) { mem.set(p, content); },
+  };
+  const idxState = {
+    settings: { max_index_depth: 10 },
+    storages: [],
+    entries: {},
+    search_nodes: [],
+    dir_meta: {},
+    index_progress: {},
+  };
+  const tree = {
+    "/": [
+      { name: "docs", is_dir: true, size: 0, modified: "2026-01-01T00:00:00Z" },
+      { name: "skip", is_dir: true, size: 0, modified: "2026-01-01T00:00:00Z" },
+    ],
+    "/docs": [
+      { name: "guide.md", is_dir: false, size: 100, modified: "2026-01-01T00:00:00Z" },
+      { name: "guide-extra.md", is_dir: false, size: 200, modified: "2026-01-01T00:00:00Z" },
+      { name: "my-guide.md", is_dir: false, size: 300, modified: "2026-01-01T00:00:00Z" },
+    ],
+    "/skip": [
+      { name: "secret-guide.md", is_dir: false, size: 50, modified: "2026-01-01T00:00:00Z" },
+    ],
+  };
+  const idx = createSearchIndex({
+    getObj: async (p) => ({ name: p.split("/").pop() || "", is_dir: true, size: 0 }),
+    listObjs: async (p) => tree[p] || [],
+    getState: () => idxState,
+    isIndexDisabled: (p) => p === "/skip" || p.startsWith("/skip/"),
+    now: () => "2026-01-01T00:00:00Z",
+    saveState: async () => saveState(mockStorage, idxState, "search"),
+  });
+  await idx.build({ clearFirst: true, incremental: false, count: true, paths: ["/"] });
+  const hit = idx.search({ keywords: "guide", parent: "/", page: 1, per_page: 10 });
+  assert.equal(hit.total, 3);
+  assert.equal(hit.content[0].name, "guide.md");
+  assert.ok(!hit.content.some((n) => n.name === "secret-guide.md"));
+
+  // Reload from v2 compact persisted JSON
+  await saveState(mockStorage, idxState, ["config", "search"]);
+  const rawSearch = JSON.parse(mem.get("search-index.json"));
+  assert.equal(rawSearch.version, 2);
+  assert.ok(Array.isArray(rawSearch.dirs) && Array.isArray(rawSearch.rows));
+  const reloaded = await loadState({ now: () => "2026-01-01T00:00:00Z", storage: mockStorage });
+  assert.equal(reloaded.state.search_nodes.length, idxState.search_nodes.length);
+}
+
+// 12. Config merge import by mount_path preserves existing mounts
+{
+  const before = await json({ method: "GET", path: "/api/admin/storage/list" });
+  const beforeCount = (before.data?.content || []).length;
+  const imported = await json({
+    body: {
+      mode: "merge",
+      config: {
+        storages: [
+          { mount_path: "/merge-check", driver: "SiYuanWorkspace", addition: "{}", disable_index: true },
+        ],
+      },
+    },
+    method: "POST",
+    path: "/api/admin/config/import",
+  });
+  assert.equal(imported.code, 200);
+  const after = await json({ method: "GET", path: "/api/admin/storage/list" });
+  const merged = (after.data?.content || []).find((item) => item.mount_path === "/merge-check");
+  assert.ok(merged && merged.disable_index === true);
+  assert.equal((after.data?.content || []).length, beforeCount + 1);
+  await json({ body: { id: merged.id }, method: "POST", path: "/api/admin/storage/delete" });
 }
 
 console.log("kernel route smoke ok");

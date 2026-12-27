@@ -34,11 +34,11 @@
 ### Frontend (`src/`)
 - `src/index.ts`: 插件生命周期、`/思盘` 斜杠选择器、`siyuan://plugins/siyuan-cloud/open`、旧 `siyuan-cloud://` 媒体改写。
 - `src/main.ts` & `src/App.vue`: Vue 引导、单例文件管理 Tab / Dock / 顶栏注册、`window._siyuan_cloud` 桥接。
-- `src/components/FileTab.vue`: 主工作台（可收起左侧导航栏、网盘直达、全宽贴齐表格列表 + 文件夹横条 & 最短列自适应瀑布流 + 36 项渐进加载、搜索、筛选、多选批量复制链接/拖入文档、流光骨架与切页动效）。
-- `src/components/CloudMountsPanel.vue` & `src/components/MountForm.vue` & `src/utils/mount_dialog.ts`: 网盘管理网格卡片（支持全部续期与骨架加载）与思源原生 `Dialog` 统一挂载表单（扫码登录、短信二次验证、折叠可选字段、密钥显隐）。
-- `src/components/CloudSettingsPanel.vue`: 标签化设置中心（**搜索索引** / **外部打开** / **预览引擎** / **备份与迁移** / **系统与文档** 5 个独立标签页，记忆选中态）。
-- `src/components/Dock.vue` & `src/utils/dock.ts`: 侧边栏轻量文件树、网盘列表、快捷工具与状态页。
-- `src/components/PreviewTab.vue` & `src/utils/preview_modules.ts`: 3 层统一预览引擎（Tier 1 思播/思阅/Viewer.js -> Tier 2 零依赖原生文本/PDF/媒体/ZIP·TAR Range 浏览 -> Tier 3 按需下载上游 `Flyfish File Viewer`，内置与扩展渲染器统一按项开关）。
+- `src/components/FileTab.vue`: 主工作台（可收起左侧导航栏、网盘直达、收藏目录置顶、前进/后退历史与滚动位置记忆、全宽贴齐表格列表 + 文件夹横条 & 最短列自适应瀑布流 + 36 项渐进加载、键盘导航、搜索、筛选、多选批量复制链接/拖入文档、流光骨架与切页动效）。
+- `src/components/CloudMountsPanel.vue` & `src/components/MountForm.vue` & `src/utils/mounts.ts` & `src/utils/mount_dialog.ts`: 网盘管理网格卡片（支持全部续期与骨架加载）与思源原生 `Dialog` 统一挂载表单（独立 `useMountList`/`useMountForm`，扫码登录、短信二次验证、单挂载索引开关、折叠可选字段、密钥显隐）。
+- `src/components/CloudSettingsPanel.vue`: 标签化设置中心（**搜索索引** / **外部打开** / **预览引擎** / **备份与迁移** / **系统与文档** 5 个独立标签页，记忆选中态并支持外部直达指定标签页）。
+- `src/components/Dock.vue` & `src/utils/dock.ts`: 侧边栏轻量文件树、网盘列表、快捷工具直达主工作台设置页与内核状态页。
+- `src/components/PreviewTab.vue` & `src/utils/preview_modules.ts`: 3 层统一预览引擎（统一极简工作台顶栏：复制文档链接/外部打开/思盘定位/下载/文本换行与复制；Tier 1 思播/思阅/Viewer.js -> Tier 2 零依赖原生文本/PDF/媒体/ZIP·TAR Range 浏览与右键复制链接 -> Tier 3 按需下载上游 `Flyfish File Viewer`，内置与扩展渲染器统一按项开关）。
 - `src/utils/external_open.ts`: 外部打开规则引擎（100% 兼容 OpenList `external_previews` JSON，内置 PotPlayer/IINA/VLC/Infuse/Browser 预设，接入文件右键菜单）。
 - `src/utils/config_backup.ts`: 可视化配置备份导入导出（下载 `.json` / 复制 JSON / 拖放文件或剪贴板解析预览 / 合并或覆盖导入）。
 - `src/utils/file_actions.ts` & `src/utils/file_ui.ts`: 共享右键菜单（含外部打开）、Markdown 链接生成、拖入文档、懒加载图片 Viewer。
@@ -84,7 +84,7 @@ pnpm test:preview-modules  # 预览模块测试
 - **插件说明**：`README.md`、`README_zh_CN.md`、`plugin.json`。
 - **更新日志**：`assets/docs/zh_CN/更新日志.md`、`assets/docs/en_US/CHANGELOG.md`、`docs/site/changelog/sipan.mdx`。
 - **文档站（`docs/site/sipan/` -> `https://docs.745201.xyz`）**：同步更新相关 `.mdx` 与 `docs/site/media/*.webp` 截图。
-- **开发文档**：同步更新 `docs/AGENTS.md` 与 `docs/kernel-architecture.md`。
+- **开发文档**：同步更新 `docs/AGENTS.md`、`docs/kernel-architecture.md` 与 `docs/ROADMAP.md`。
 
 ### 4. 发布命令（仅在用户明确要求发版时执行）
 ```powershell

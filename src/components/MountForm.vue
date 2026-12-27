@@ -45,6 +45,17 @@
         </div>
       </div>
 
+      <!-- 搜索索引开关 -->
+      <div class="ol-mform__row">
+        <div class="ol-mform__meta">
+          <span class="ol-mform__label">{{ dock.t('mountIndexEnabled') }}</span>
+          <div class="ol-mform__help">{{ dock.t('mountIndexEnabledHelp') }}</div>
+        </div>
+        <div class="ol-mform__ctrl ol-mform__ctrl--switch">
+          <input v-model="dock.verifyIndexEnabled.value" class="b3-switch" type="checkbox">
+        </div>
+      </div>
+
       <!-- 扫码登录 -->
       <div v-if="dock.driverQrLoginAvailable.value" class="ol-mform__row ol-mform__row--qr">
         <div class="ol-mform__meta">
@@ -186,7 +197,7 @@
 <script setup lang="ts">
 import type { Plugin } from 'siyuan'
 import { computed, onMounted, ref, watch } from 'vue'
-import { type DriverField, useDock } from '@/utils/dock'
+import { type DriverField, useMountForm } from '@/utils/mounts'
 
 const props = defineProps<{
   plugin: Plugin
@@ -198,7 +209,7 @@ const emit = defineEmits<{
   saved: []
 }>()
 
-const dock = useDock(props.plugin)
+const dock = useMountForm(props.plugin)
 const moreOpen = ref(false)
 const secretVisible = ref<Record<string, boolean>>({})
 

@@ -59,6 +59,8 @@ SiYuan frontend / companion plugins
 - 所有 14 个带账号凭证的驱动统一支持 `renew` 方法与 `withRefreshLock` 单飞锁（`src/kernel/internal/driver/common.js`），避免多路 Range 请求并发刷新耗尽 `refresh_token`。
 - 内核后台定时续期，同时支持前端「网盘管理 → 全部续期」（`POST /api/admin/storage/load_all`）。
 - 刷新后的凭证通过 `saveDriverStorage` 立即持久化到 `config.json`；`storage/update` 自动保留未下发或留空的在用凭证，防止编辑挂载时意外覆盖。
+- 驱动内存缓存 `createStorageCache`（`src/kernel/internal/driver/common.js`）采用 TTL + LRU 容量上限（默认 `500` 条），避免长驻内存增长。
+- 挂载支持单盘 `disable_index` 开关，全量重建索引时可跳过超大网盘而保留浏览即同步。
 
 ## 压缩包只读浏览
 
@@ -67,12 +69,14 @@ SiYuan frontend / companion plugins
 
 ## 前端架构与设计语言
 
-- **主工作台（`FileTab.vue`）**：单例自定义 Tab；左侧可折叠网盘导航栏 + 全宽 `16px` 统一轨道顶栏（统一 `1.8px` Lucide 图标、分段列表/瀑布流切换器）+ 表格列表 & 最短列自适应瀑布流（36 项渐进加载）+ 多选批量操作条（批量复制 Markdown 链接 / 批量拖入文档）。
-- **网盘管理与弹窗挂载（`CloudMountsPanel.vue` + `MountForm.vue`）**：卡片网格 + 思源原生 `Dialog` 统一表单（扫码轮询、短信二次验证、折叠可选字段、密钥显隐，已修复编辑态与驱动列表加载竞态）。
-- **标签化设置中心（`CloudSettingsPanel.vue`）**：拆分为 **搜索索引 / 外部打开 / 预览引擎 / 备份与迁移 / 系统与文档** 5 个独立标签页：
-  - **外部打开（`external_open.ts`）**：100% 兼容 OpenList `external_previews` JSON，可视化规则管理 + 5 个常用播放器预设，已接入文件 Tab 与侧边栏右键菜单。
+- **主工作台（`FileTab.vue`）**：单例自定义 Tab；左侧可折叠网盘导航栏 + 收藏目录置顶 + 全宽 `16px` 统一轨道顶栏（前进/后退历史与滚动位置记忆、统一 `1.8px` Lucide 图标、分段列表/瀑布流切换器）+ 表格列表 & 最短列自适应瀑布流（36 项渐进加载）+ 键盘导航（`↑/↓`/`Enter`/`Space`/`Backspace`/`/`/`Ctrl+F`/`Alt+←/→`/`Esc`）+ 多选批量操作条（批量复制 Markdown 链接 / 批量拖入文档）。
+- **网盘管理与弹窗挂载（`CloudMountsPanel.vue` + `MountForm.vue` + `mounts.ts`）**：独立 `useMountList` / `useMountForm` 单一事实源，彻底解耦 `useDock`；卡片网格 + 思源原生 `Dialog` 统一表单（扫码轮询、短信二次验证、单挂载索引开关、折叠可选字段、密钥显隐）。
+- **轻量侧边栏（`Dock.vue` + `dock.ts`）**：回归轻量文件树、网盘快捷列表与内核状态；工具项一键直达主工作台对应设置标签页，零重复状态维护。
+- **标签化设置中心（`CloudSettingsPanel.vue`）**：拆分为 **搜索索引 / 外部打开 / 预览引擎 / 备份与迁移 / 系统与文档** 5 个独立标签页，支持外部传入 `initialTab` 直达：
+  - **外部打开（`external_open.ts`）**：100% 兼容 OpenList `external_previews` JSON，可视化规则管理 + 5 个常用播放器预设，已接入文件 Tab、侧边栏与预览页顶栏。
   - **备份与迁移（`config_backup.ts`）**：支持导出 `.json` 文件 / 复制 JSON，拖放文件或从剪贴板解析后展示可视化预览卡片，支持 **合并导入（按 `mount_path`）** 与 **覆盖导入**。
-  - **预览引擎（`PreviewTab.vue` + `preview_modules.ts`）**：内置原生渲染器与按需下载的 `Flyfish File Viewer` 统一按项启用/停用，思播/思阅/思源已覆盖格式默认关闭。
+  - **预览引擎（`PreviewTab.vue` + `preview_modules.ts`）**：统一极简顶栏（复制思源链接 / 外部打开 / 在思盘中定位 / 下载 / 文本换行与复制），内置原生渲染器与按需下载的 `Flyfish File Viewer` 统一按项启用/停用，思播/思阅/思源已覆盖格式默认关闭。
+- **长期演进路线**：详见 [docs/ROADMAP.md](./ROADMAP.md)。
 - **全局动效与加载体验（`index.scss`）**：借鉴思播克制流畅的交互节奏，统一 `--ol-ease` / `--ol-t-fast` / `--ol-t-base` / `--ol-t-slow`、`ol-panel` 切页过渡、`ol-fade`、`ol-list`、`ol-shimmer` 同构流光骨架与 `prefers-reduced-motion` 适配。
 
 ## 持久化与同步

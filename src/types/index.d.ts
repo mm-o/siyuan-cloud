@@ -4,6 +4,7 @@ interface Window {
     openDriverDoc?: (driver: string) => void
     openDock?: () => void
     openFileManager?: (path?: string) => void
+    openSettings?: (tab?: string) => void
     openPreviewModule?: (path: string, name?: string, url?: string) => void
     openSiyuanDoc?: (id: string) => void
   }

@@ -43,8 +43,9 @@ const DRIVER_DOC_SLUGS: Record<string, string> = {
 const plugin = usePlugin()
 let dockApp: ReturnType<typeof createApp> | null = null
 let fileTabApp: ReturnType<typeof createApp> | null = null
-let fileTabVm: { openPath?: (path: string) => void } | null = null
+let fileTabVm: { openPath?: (path: string) => void, openSettings?: (tab?: string) => void } | null = null
 let pendingFilePath: string | undefined
+let pendingSettingsTab: string | undefined
 const previewModuleTabs = new WeakMap<Element, ReturnType<typeof createApp>>()
 
 function t(key: string) {
@@ -86,17 +87,26 @@ function openDock() {
   (document.querySelector(`.dock__item[data-type="${plugin.name}cloud"]`) as HTMLElement | null)?.click()
 }
 
-function openPendingFilePath() {
-  if (!pendingFilePath || !fileTabVm?.openPath)
+function openPendingAction() {
+  if (!fileTabVm)
     return
-  const path = pendingFilePath
-  pendingFilePath = undefined
-  fileTabVm.openPath(path)
+  if (pendingSettingsTab !== undefined && fileTabVm.openSettings) {
+    const tab = pendingSettingsTab
+    pendingSettingsTab = undefined
+    fileTabVm.openSettings(tab)
+    return
+  }
+  if (pendingFilePath && fileTabVm.openPath) {
+    const path = pendingFilePath
+    pendingFilePath = undefined
+    fileTabVm.openPath(path)
+  }
 }
 
 function openFileManager(path?: string) {
+  pendingSettingsTab = undefined
   pendingFilePath = path
-  openPendingFilePath()
+  openPendingAction()
   openTab({
     app: plugin.app,
     custom: {
@@ -107,7 +117,25 @@ function openFileManager(path?: string) {
         singleton: true,
       },
     },
-    afterOpen: openPendingFilePath,
+    afterOpen: openPendingAction,
+  })
+}
+
+function openSettings(tab = '') {
+  pendingFilePath = undefined
+  pendingSettingsTab = tab
+  openPendingAction()
+  openTab({
+    app: plugin.app,
+    custom: {
+      id: `${plugin.name}file-manager`,
+      icon: 'iconFolder',
+      title: t('fileManagerTitle'),
+      data: {
+        singleton: true,
+      },
+    },
+    afterOpen: openPendingAction,
   })
 }
 
@@ -146,8 +174,8 @@ onMounted(async () => {
       mount.className = 'siyuan-cloud-file-tab'
       this.element.appendChild(mount)
       fileTabApp = createApp(FileTab)
-      fileTabVm = fileTabApp.mount(mount) as { openPath?: (path: string) => void }
-      openPendingFilePath()
+      fileTabVm = fileTabApp.mount(mount) as { openPath?: (path: string) => void, openSettings?: (tab?: string) => void }
+      openPendingAction()
     },
     destroy() {
       fileTabApp?.unmount()
@@ -212,10 +240,11 @@ onMounted(async () => {
   })
 
   window._siyuan_cloud = {
-    openPanel: openDock,
+    openPanel: () => openSettings(),
     openDriverDoc,
     openDock,
     openFileManager,
+    openSettings,
     openPreviewModule,
     openSiyuanDoc,
   }

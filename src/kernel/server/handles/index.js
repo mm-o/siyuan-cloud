@@ -3,6 +3,7 @@ import { failure, jsonResponse, success } from "../common/response.js";
 export const createIndexHandlers = ({
   parseJson,
   searchIndex,
+  warn = () => {},
 }) => {
   let activeRunId = 0;
   let indexRunning = false;
@@ -55,7 +56,7 @@ export const createIndexHandlers = ({
         });
       } catch (error) {
         if (!isStale() && (error?.message || String(error)) !== "index canceled")
-          console.warn("[siyuan-cloud] build index error", error?.message || String(error));
+          warn("build index error", error?.message || String(error));
       } finally {
         if (!isStale()) {
           indexRunning = false;

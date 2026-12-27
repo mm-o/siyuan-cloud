@@ -107,7 +107,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { showMessage } from 'siyuan'
 import { usePlugin } from '@/main'
-import { useDock } from '@/utils/dock'
+import { useMountList } from '@/utils/mounts'
 import { openListDriverIconHref } from '@/utils/icon'
 import { openMountDialog } from '@/utils/mount_dialog'
 import { openListJson } from '@/utils/request'
@@ -118,7 +118,7 @@ const emit = defineEmits<{
 }>()
 
 const plugin = usePlugin()
-const dock = useDock(plugin)
+const dock = useMountList(plugin)
 const renewing = ref(false)
 const initialLoading = ref(true)
 

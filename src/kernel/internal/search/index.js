@@ -57,6 +57,8 @@ const normalizeNode = (node) => ({
 const rankNode = (lowerName, keywords, fullQuery) => {
   if (!keywords.length) return 2;
   if (lowerName === fullQuery) return 0;
+  const dot = lowerName.lastIndexOf(".");
+  if (dot > 0 && lowerName.slice(0, dot) === fullQuery) return 0;
   if (lowerName.startsWith(keywords[0])) return 1;
   return 2;
 };

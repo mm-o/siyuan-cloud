@@ -530,6 +530,7 @@ import { createWebDavServer } from "./server/webdav.js";
     ...createIndexHandlers({
       parseJson,
       searchIndex,
+      warn,
     }),
     ...createPublicHandlers({
       getState: () => state,
