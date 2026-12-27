@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { putSiyuanFile, setSiyuanAppId } from "../src/utils/request.ts";
 import {
+  formatExternalOpenUrl,
+  isSafeExternalTemplate,
+  launchExternalOpen,
+  matchExternalOpenRules,
+  parseExternalOpenRules,
+  serializeExternalOpenRules,
+} from "../src/utils/external_open.ts";
+import { parseConfigBackup } from "../src/utils/config_backup.ts";
+import {
   BUILTIN_PREVIEW_RENDERERS,
   DEFAULT_DISABLED_EXTENSION_RENDERERS,
   activeNativePreviewMode,
@@ -169,5 +178,51 @@ assert.equal(putFileRequest.options.body.get("app"), "app-123");
 assert.equal(putFileResult.payload.code, 0);
 setSiyuanAppId();
 delete globalThis.fetch;
+
+// 6. External open rules parsing, matching, and unsafe scheme blocking
+{
+  const raw = JSON.stringify({
+    "mp4,mkv": {
+      PotPlayer: "potplayer://$url",
+      EvilJs: "javascript:alert(1)",
+      EvilData: "data:text/html,<script>alert(1)</script>",
+    },
+    "*": { Browser: "$url" },
+  });
+  const rules = parseExternalOpenRules(raw);
+  assert.equal(rules.length, 2);
+  assert.equal(rules.some(r => r.name.startsWith("Evil")), false);
+  assert.equal(isSafeExternalTemplate("iina://weblink?url=$e_url"), true);
+  assert.equal(isSafeExternalTemplate("javascript:void(0)"), false);
+  assert.equal(isSafeExternalTemplate("vbscript:msgbox(1)"), false);
+  assert.equal(matchExternalOpenRules("movie.MKV", rules).length, 2);
+  assert.equal(matchExternalOpenRules("notes.pdf", rules).length, 1);
+  assert.equal(
+    formatExternalOpenUrl("iina://weblink?url=$e_url&name=$e_name", "https://a.test/1 2.mp4", "1 2.mp4"),
+    "iina://weblink?url=https%3A%2F%2Fa.test%2F1%202.mp4&name=1%202.mp4",
+  );
+  const roundtrip = parseExternalOpenRules(serializeExternalOpenRules(rules));
+  assert.equal(roundtrip.length, 2);
+  assert.throws(() => launchExternalOpen("javascript:alert(1)", "https://a.test/a.mp4", "a.mp4"));
+  assert.throws(() => launchExternalOpen("$url", "javascript:alert(1)", "a.mp4"));
+}
+
+// 7. Config backup parsing & validation
+{
+  const preview = parseConfigBackup(JSON.stringify({
+    source: "siyuan-cloud",
+    exported_at: "2026-12-27T00:00:00Z",
+    storages: [{ mount_path: "/quark", driver: "Quark", disabled: false }],
+    settings: {
+      external_previews: JSON.stringify({ mp4: { PotPlayer: "potplayer://$url", Bad: "javascript:1" } }),
+    },
+  }));
+  assert.equal(preview.storages.length, 1);
+  assert.equal(preview.storages[0].mount_path, "/quark");
+  assert.equal(preview.externalRuleCount, 1);
+  assert.equal(preview.settingCount, 1);
+  assert.throws(() => parseConfigBackup("not-json"));
+  assert.throws(() => parseConfigBackup("{}"));
+}
 
 console.log("preview modules smoke ok");

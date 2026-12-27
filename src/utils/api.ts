@@ -30,10 +30,12 @@ const DIRECT_MOUNT_DRIVERS = new Set(['openlist', 'alist', 'alistv3', 'alist v3'
 let cachedStoredMounts: StoredMount[] | null = null
 let cachedStoredConfig: any[] | null = null
 
-window.addEventListener('siyuan-cloud:changed', () => {
+export function clearApiMountCache() {
   cachedStoredMounts = null
   cachedStoredConfig = null
-})
+  void clearLocalMountCache()
+  void clearOpenListDirectCache()
+}
 
 function fsGetKernel(path: string, password = '') {
   return r.post('/fs/get', {

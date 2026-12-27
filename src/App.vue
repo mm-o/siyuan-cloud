@@ -10,6 +10,7 @@ import FileTab from '@/components/FileTab.vue'
 import PreviewTab from '@/components/PreviewTab.vue'
 import { usePlugin } from '@/main'
 import { OPENLIST_APP_ICON_SVG, OPENLIST_ICON_ID_APP, registerOpenListIcons } from '@/utils/icon'
+import { normalizeDriverName } from '@/utils/mounts'
 import { privateBase } from '@/utils/request'
 
 const DOCS_SITE_BASE = 'https://docs.745201.xyz'
@@ -57,17 +58,6 @@ function openUrl(url?: string) {
     window.open(url, '_blank', 'noopener')
 }
 
-function normalizeDriverName(value: string) {
-  const driver = String(value || '').trim()
-  if (/^alist\s*v3$/i.test(driver))
-    return 'AListV3'
-  if (/^onedrive$/i.test(driver))
-    return 'OneDrive'
-  if (/^webdav$/i.test(driver))
-    return 'WebDav'
-  return driver
-}
-
 function loadDocList() {
   const apiHref = new URL(`${privateBase}/api/public/api`, location.href).href
   window._siyuan_cloud_docs = [
@@ -79,7 +69,8 @@ function loadDocList() {
 }
 
 function openDriverDoc(driver: string) {
-  const slug = DRIVER_DOC_SLUGS[normalizeDriverName(driver)]
+  const name = normalizeDriverName(driver)
+  const slug = DRIVER_DOC_SLUGS[name] || DRIVER_DOC_SLUGS[name === 'Onedrive' ? 'OneDrive' : name]
   openUrl(slug ? `${DOCS_SITE_BASE}/docs/sipan/drivers/${slug}` : `${DOCS_SITE_BASE}/docs/sipan/drivers`)
 }
 

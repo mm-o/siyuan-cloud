@@ -67,7 +67,7 @@ export const createWorkspaceAdapter = ({
         total: content.length,
         readme: "",
         header: "",
-        write: true,
+        write: false,
         write_content_bypass: false,
         provider: "siyuan-workspace",
         direct_upload_tools: [],

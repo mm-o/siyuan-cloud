@@ -1,6 +1,7 @@
 import { normalizePath } from "../../model/path.js";
 import {
   basenameOf,
+  headerValue,
   parseTime,
   persistAddition,
   rawDownloadUrl,
@@ -148,15 +149,6 @@ const checkResp = (payload) => {
 const remote189Json = async (client, url, options) => {
   const data = await forwardProxy(client, url, options);
   return parseJsonWithStringIds(data.body, url);
-};
-
-const headerValue = (headers = {}, name) => {
-  const target = String(name).toLowerCase();
-  for (const [key, value] of Object.entries(headers || {})) {
-    if (String(key).toLowerCase() !== target) continue;
-    return Array.isArray(value) ? String(value[0] || "") : String(value || "");
-  }
-  return "";
 };
 
 const resolveRedirect = async (client, url) => {

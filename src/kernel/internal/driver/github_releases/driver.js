@@ -3,16 +3,12 @@ import {
   dirname,
   normalizePath,
 } from "../../model/path.js";
+import { boolValue } from "../common.js";
 import { remoteJson } from "../http.js";
 
 const DEFAULT_REPO_STRUCTURE = "OpenListTeam/OpenList";
 const GITHUB_API_VERSION = "2022-11-28";
 const DEFAULT_TIME = "1970-01-01T00:00:00Z";
-
-const boolValue = (value, fallback = false) => {
-  if (value === undefined || value === null || value === "") return fallback;
-  return value === true || value === "true" || value === 1 || value === "1";
-};
 
 const joinPath = (left, right) => normalizePath(`${normalizePath(left || "/").replace(/\/+$/, "")}/${String(right || "").replace(/^\/+/, "")}`);
 

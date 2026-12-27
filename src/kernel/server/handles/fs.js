@@ -6,7 +6,7 @@ import {
 } from "../common/response.js";
 import { normalizePath } from "../../internal/model/path.js";
 import { linkFromDriverData } from "../../internal/model/args.js";
-import { boolValue, headerValue } from "../../internal/driver/common.js";
+import { boolValue, extensionType, headerValue } from "../../internal/driver/common.js";
 import { driverInfoMap } from "../../internal/driver/info.js";
 
 export const createFsHandlers = ({
@@ -41,17 +41,6 @@ export const createFsHandlers = ({
   const requestMeta = (request) => request?.request || request?.Request || {};
   const requestHeaders = (request) => requestMeta(request)?.headers || requestMeta(request)?.Headers || {};
   const requestHeader = (request, name) => headerValue(requestHeaders(request), name);
-
-  const extensionType = (name, isDir) => {
-    if (isDir) return 1;
-    const ext = String(name).toLowerCase().split(".").pop() || "";
-    if (["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "avif"].includes(ext)) return 2;
-    if (["mp4", "mkv", "mov", "avi", "webm", "m4v"].includes(ext)) return 3;
-    if (["mp3", "flac", "wav", "ogg", "m4a"].includes(ext)) return 4;
-    if (["zip", "7z", "rar", "tar", "gz", "bz2"].includes(ext)) return 5;
-    if (["pdf", "epub", "txt", "md", "json", "yaml", "yml", "csv", "log"].includes(ext)) return 6;
-    return 0;
-  };
 
   const driverObjResp = (item = {}) => ({
     name: String(item.name || ""),

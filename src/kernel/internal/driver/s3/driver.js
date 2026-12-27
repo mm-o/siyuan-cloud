@@ -1,4 +1,5 @@
 import { basename, normalizePath } from "../../model/path.js";
+import { boolValue, headerValue } from "../common.js";
 import { forwardProxy } from "../http.js";
 import { encodeRfc3986, hmacSha256, sha256Hex, signAwsV4 } from "../aws4.js";
 
@@ -9,21 +10,9 @@ const keyFor = (path, dir = false) => {
   const key = normalizePath(path).replace(/^\/+/, "");
   return key && dir ? `${key}/` : key;
 };
-const boolValue = (value, fallback = false) => {
-  if (value === undefined || value === null || value === "") return fallback;
-  return value === true || value === "true" || value === 1 || value === "1";
-};
 const regionOf = (addition) => String(addition.region ?? addition.Region ?? "");
 const signExpireSeconds = (addition) => String(Number(addition.sign_url_expire || 4) * 3600);
 const placeholderName = (addition) => addition.placeholder || ".siyuan-cloud";
-const headerValue = (headers = {}, name) => {
-  const target = String(name || "").toLowerCase();
-  for (const [key, value] of Object.entries(headers || {})) {
-    if (String(key).toLowerCase() !== target) continue;
-    return Array.isArray(value) ? String(value[0] || "") : String(value || "");
-  }
-  return "";
-};
 
 const s3Url = (addition, key = "", query = "") => {
   const endpoint = String(addition.endpoint || "").replace(/\/+$/, "");

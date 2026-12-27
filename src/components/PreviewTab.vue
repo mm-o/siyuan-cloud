@@ -208,6 +208,8 @@ const moduleStatus = ref<PreviewModuleStatus>(emptyPreviewModuleStatus())
 const externalRules = ref<ExternalOpenRule[]>([])
 const viewerRef = ref<HTMLElement>()
 let viewer: { destroy?: () => void } | null = null
+let disposed = false
+let loadSeq = 0
 
 const displayName = computed(() => props.name || props.path.split('/').pop() || props.path)
 const displayPath = computed(() => normalizeOpenListPath(props.path || '/'))
@@ -292,6 +294,8 @@ function openExternalMenu(event: MouseEvent) {
 }
 
 async function load() {
+  const seq = ++loadSeq
+  const isStale = () => disposed || seq !== loadSeq
   loading.value = true
   error.value = ''
   needsInstall.value = false
@@ -309,7 +313,9 @@ async function load() {
         return
       }
       if (nativeMode === 'pdf' || nativeMode === 'video' || nativeMode === 'audio') {
-        mediaUrl.value = await resolveUrl()
+        const resolved = await resolveUrl()
+        if (!isStale())
+          mediaUrl.value = resolved
         return
       }
       if (nativeMode === 'archive') {
@@ -319,7 +325,10 @@ async function load() {
     }
 
     mode.value = 'module'
-    moduleStatus.value = await getPreviewModuleStatus()
+    const status = await getPreviewModuleStatus()
+    if (isStale())
+      return
+    moduleStatus.value = status
     const extState = resolveExtensionPreviewState(previewName, moduleStatus.value)
     if (extState === 'disabled') {
       throw new Error(t('previewFormatDisabled', 'Preview for this format is disabled. Enable it in Settings → Preview Engine.'))
@@ -332,6 +341,8 @@ async function load() {
       return
     }
     const entry = await import(/* @vite-ignore */ `${previewModulePublicUrl()}?v=${encodeURIComponent(moduleStatus.value.version || 'latest')}`)
+    if (isStale())
+      return
     if (!moduleStatus.value.renderers.length && typeof entry.getSupportedFormats === 'function') {
       entry.getSupportedFormats()
         .then((formats: { renderers: Array<{ id: string, exts: string[] }>, exts: string[] }) =>
@@ -341,17 +352,26 @@ async function load() {
     if (typeof entry.createViewer !== 'function')
       throw new Error('preview module createViewer export is missing')
     const url = await resolveUrl()
-    viewer = await entry.createViewer({
+    if (isStale() || !viewerRef.value)
+      return
+    const instance = await entry.createViewer({
       container: viewerRef.value,
       file: url,
       fileName: displayName.value,
       locale: previewLocale(),
       theme: previewTheme(),
     })
+    if (isStale()) {
+      instance?.destroy?.()
+      return
+    }
+    viewer = instance
   } catch (loadError) {
-    error.value = loadError instanceof Error ? loadError.message : String(loadError)
+    if (!isStale())
+      error.value = loadError instanceof Error ? loadError.message : String(loadError)
   } finally {
-    loading.value = false
+    if (!isStale())
+      loading.value = false
   }
 }
 
@@ -481,10 +501,14 @@ function previewTheme() {
 
 onMounted(async () => {
   await loadExternalOpenRules()
+  if (disposed)
+    return
   externalRules.value = matchExternalOpenRules(displayName.value)
   await load()
 })
 onBeforeUnmount(() => {
+  disposed = true
+  loadSeq += 1
   viewer?.destroy?.()
   viewer = null
 })

@@ -18,7 +18,7 @@ import {
 } from "./internal/model/setting.js";
 import { driverInfoMap } from "./internal/driver/info.js";
 import { createDriverRuntime } from "./internal/driver/registry.js";
-import { normalizeAdditionCredentials } from "./internal/driver/common.js";
+import { extensionType, normalizeAdditionCredentials } from "./internal/driver/common.js";
 import { settingMeta } from "./internal/bootstrap/data/settings.js";
 import { defaultState } from "./internal/bootstrap/data/state.js";
 import { createVirtualFs } from "./internal/fs/virtual.js";
@@ -81,17 +81,6 @@ import { createWebDavServer } from "./server/webdav.js";
     if (value[lowerName] !== undefined) return value[lowerName];
     if (value[upperName] !== undefined) return value[upperName];
     return undefined;
-  };
-
-  const extensionType = (name, isDir) => {
-    if (isDir) return 1;
-    const ext = String(name).toLowerCase().split(".").pop() || "";
-    if (["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "avif"].includes(ext)) return 2;
-    if (["mp4", "mkv", "mov", "avi", "webm", "m4v"].includes(ext)) return 3;
-    if (["mp3", "flac", "wav", "ogg", "m4a"].includes(ext)) return 4;
-    if (["zip", "7z", "rar", "tar", "gz", "bz2"].includes(ext)) return 5;
-    if (["pdf", "epub", "txt", "md", "json", "yaml", "yml", "csv", "log"].includes(ext)) return 6;
-    return 0;
   };
 
   const toObjResp = (entry) => ({

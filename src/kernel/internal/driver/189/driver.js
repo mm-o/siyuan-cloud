@@ -1,6 +1,7 @@
 import { normalizePath } from "../../model/path.js";
 import {
   basenameOf,
+  headerValue,
   parseTime,
   rawDownloadUrl,
 } from "../common.js";
@@ -161,15 +162,6 @@ const resolveFile = async (client, storage, relPath) => {
     parentId = String(current.id || "");
   }
   return current;
-};
-
-const headerValue = (headers = {}, name) => {
-  const target = String(name).toLowerCase();
-  for (const [key, value] of Object.entries(headers || {})) {
-    if (String(key).toLowerCase() !== target) continue;
-    return Array.isArray(value) ? String(value[0] || "") : String(value || "");
-  }
-  return "";
 };
 
 const resolveRedirect = async (client, url) => {

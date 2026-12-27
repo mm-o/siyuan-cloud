@@ -5,6 +5,27 @@ export const boolValue = (value, fallback = false) => {
   return value === true || value === "true" || value === 1 || value === "1";
 };
 
+export const parseAddition = (value) => {
+  if (!value) return {};
+  if (typeof value === "object") return value;
+  try {
+    return JSON.parse(String(value || "{}"));
+  } catch (_) {
+    return {};
+  }
+};
+
+export const extensionType = (name, isDir) => {
+  if (isDir) return 1;
+  const ext = String(name).toLowerCase().split(".").pop() || "";
+  if (["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "avif"].includes(ext)) return 2;
+  if (["mp4", "mkv", "mov", "avi", "webm", "m4v"].includes(ext)) return 3;
+  if (["mp3", "flac", "wav", "ogg", "m4a"].includes(ext)) return 4;
+  if (["zip", "7z", "rar", "tar", "gz", "bz2"].includes(ext)) return 5;
+  if (["pdf", "epub", "txt", "md", "json", "yaml", "yml", "csv", "log"].includes(ext)) return 6;
+  return 0;
+};
+
 export const numberValue = (value, fallback = 0) => {
   const number = Number(value);
   return Number.isFinite(number) ? number : fallback;

@@ -144,10 +144,6 @@ export async function clearOpenListDirectCache() {
   cachedMounts = null
 }
 
-window.addEventListener('siyuan-cloud:changed', () => {
-  cachedMounts = null
-})
-
 export async function listOpenListDirect(path: string, page = 1, perPage = 0, refresh = false) {
   try {
     const mount = await resolveDirectMount(path)

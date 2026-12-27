@@ -1,6 +1,7 @@
 import { Plugin } from 'siyuan'
 import { createApp } from 'vue'
 import App from './App.vue'
+import { clearApiMountCache } from './utils/api'
 import { setSiyuanAppId } from './utils/request'
 
 let plugin: Plugin | null = null
@@ -16,9 +17,12 @@ export function usePlugin(pluginProps?: Plugin): Plugin {
 
 let app: ReturnType<typeof createApp> | null = null
 let container: HTMLDivElement | null = null
+const onGlobalChanged = () => clearApiMountCache()
+
 export function init(plugin: Plugin) {
   usePlugin(plugin)
   setSiyuanAppId(plugin.app.appId)
+  window.addEventListener('siyuan-cloud:changed', onGlobalChanged)
 
   container = document.createElement('div')
   container.className = 'siyuan-cloud-app'
@@ -29,6 +33,8 @@ export function init(plugin: Plugin) {
 }
 
 export function destroy() {
+  window.removeEventListener('siyuan-cloud:changed', onGlobalChanged)
+  clearApiMountCache()
   app?.unmount()
   app = null
   container?.remove()

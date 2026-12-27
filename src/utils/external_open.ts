@@ -1,4 +1,4 @@
-import { fetchOpenListJson, openListJson } from '@/utils/request'
+import { fetchOpenListJson, openListJson } from './request.ts'
 
 export interface ExternalOpenRule {
   id: string
@@ -16,6 +16,13 @@ export const EXTERNAL_OPEN_PRESETS: Array<Omit<ExternalOpenRule, 'id'>> = [
 ]
 
 let cachedRules: ExternalOpenRule[] | null = null
+
+const UNSAFE_LAUNCH_SCHEME = /^\s*(?:javascript|data|vbscript):/i
+
+export function isSafeExternalTemplate(template: string): boolean {
+  const clean = String(template || '').trim()
+  return !!clean && !UNSAFE_LAUNCH_SCHEME.test(clean)
+}
 
 export function parseExternalOpenRules(rawJson: string): ExternalOpenRule[] {
   let obj: Record<string, unknown>
@@ -35,7 +42,7 @@ export function parseExternalOpenRules(rawJson: string): ExternalOpenRule[] {
     for (const [name, template] of Object.entries(apps as Record<string, unknown>)) {
       const cleanName = String(name || '').trim()
       const cleanTpl = String(template || '').trim()
-      if (!cleanName || !cleanTpl)
+      if (!cleanName || !isSafeExternalTemplate(cleanTpl))
         continue
       rules.push({ id: `rule-${idx++}`, name: cleanName, exts, template: cleanTpl })
     }
@@ -100,7 +107,11 @@ export function formatExternalOpenUrl(template: string, url: string, fileName: s
 }
 
 export function launchExternalOpen(template: string, url: string, fileName: string) {
+  if (!isSafeExternalTemplate(template))
+    throw new Error('Blocked unsafe external open template')
   const target = formatExternalOpenUrl(template, url, fileName)
+  if (UNSAFE_LAUNCH_SCHEME.test(target))
+    throw new Error('Blocked unsafe external open URL')
   if (/^https?:\/\//i.test(target)) {
     window.open(target, '_blank', 'noopener')
     return

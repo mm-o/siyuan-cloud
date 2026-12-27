@@ -1,6 +1,7 @@
 import { normalizePath } from "../../model/path.js";
 import {
   basenameOf,
+  headerValue,
   parseTime,
   persistAddition,
   rawDownloadUrl,
@@ -222,15 +223,6 @@ const remote189Text = async (client, storage, url, options = {}) => {
   });
   if (storage) await rememberPcQrCookies(storage, data);
   return String(data.body || "");
-};
-
-const headerValue = (headers = {}, name) => {
-  const target = String(name).toLowerCase();
-  for (const [key, value] of Object.entries(headers || {})) {
-    if (String(key).toLowerCase() !== target) continue;
-    return Array.isArray(value) ? String(value[0] || "") : String(value || "");
-  }
-  return "";
 };
 
 const resolveRedirect = async (client, url) => {

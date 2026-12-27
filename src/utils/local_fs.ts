@@ -64,10 +64,6 @@ export async function clearLocalMountCache() {
   cachedMounts = null
 }
 
-window.addEventListener('siyuan-cloud:changed', () => {
-  cachedMounts = null
-})
-
 export function canUseLocalFs() {
   return !!(fsMod() && pathMod())
 }

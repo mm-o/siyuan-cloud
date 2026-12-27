@@ -4,7 +4,7 @@ import {
   success,
 } from "../common/response.js";
 import { normalizePath } from "../../internal/model/path.js";
-import { normalizeAdditionCredentials } from "../../internal/driver/common.js";
+import { boolValue, normalizeAdditionCredentials, parseAddition } from "../../internal/driver/common.js";
 import { defaultSettings } from "../../internal/bootstrap/data/settings.js";
 import {
   driverInfoMap,
@@ -48,19 +48,6 @@ export const createAdminHandlers = ({
     storages: state.storages.map((storage) => ({ ...storage })),
   });
   const asArray = (value, fallback = []) => Array.isArray(value) ? value : fallback;
-  const boolValue = (value, fallback = false) => {
-    if (value === undefined || value === null || value === "") return fallback;
-    return value === true || value === "true" || value === 1 || value === "1";
-  };
-  const parseAddition = (value) => {
-    if (!value) return {};
-    if (typeof value === "object") return value;
-    try {
-      return JSON.parse(String(value || "{}"));
-    } catch (_) {
-      return {};
-    }
-  };
   const driverConfig = (driver) => driverInfoMap()[driver]?.config || {};
   const verifyDataFromError = (error, driver, addition) => {
     const message = error?.message || "driver test failed";

@@ -1,5 +1,5 @@
-import { parseExternalOpenRules } from '@/utils/external_open'
-import { fetchOpenListJson, openListJson } from '@/utils/request'
+import { parseExternalOpenRules } from './external_open.ts'
+import { fetchOpenListJson, openListJson } from './request.ts'
 
 export type ConfigImportMode = 'merge' | 'replace'
 

@@ -1,5 +1,5 @@
 import { basename, normalizePath } from "../../model/path.js";
-import { persistAddition, withRefreshLock } from "../common.js";
+import { boolValue, persistAddition, withRefreshLock } from "../common.js";
 import { remoteJson } from "../http.js";
 
 const hosts = {
@@ -26,11 +26,6 @@ const hostFor = (addition) => hosts[addition.region || addition.Region || "globa
 const additionValue = (addition, lowerName, upperName, fallback = "") => {
   const value = addition?.[lowerName] ?? addition?.[upperName];
   return value === undefined || value === null || value === "" ? fallback : value;
-};
-
-const boolValue = (value, fallback = false) => {
-  if (value === undefined || value === null || value === "") return fallback;
-  return value === true || value === "true";
 };
 
 const encodePath = (path) => {

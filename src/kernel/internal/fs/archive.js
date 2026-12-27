@@ -3,6 +3,7 @@ import {
   inflateSync,
 } from "fflate";
 import { decodeGbk } from "./gbk.js";
+import { headerValue } from "../driver/common.js";
 
 export const acceptedArchiveExtensions = () => [
   ".7z",
@@ -408,15 +409,6 @@ export const parseZipArchive = (bytes, options = {}) => {
 const parseContentRangeSize = (value) => {
   const match = String(value || "").match(/\/(\d+|\*)\s*$/);
   return match && match[1] !== "*" ? Number(match[1]) : 0;
-};
-
-const headerValue = (headers = {}, name) => {
-  const target = String(name || "").toLowerCase();
-  for (const [key, value] of Object.entries(headers || {})) {
-    if (String(key).toLowerCase() !== target) continue;
-    return Array.isArray(value) ? String(value[0] || "") : String(value || "");
-  }
-  return "";
 };
 
 export const parseZipArchiveAsync = async (reader, options = {}) => {

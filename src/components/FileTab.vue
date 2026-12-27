@@ -944,30 +944,46 @@ function scheduleLayoutRefresh() {
   })
 }
 
+function trimMap<K, V>(map: Map<K, V>, limit = 200) {
+  while (map.size > limit) {
+    const oldest = map.keys().next().value
+    if (oldest === undefined)
+      break
+    map.delete(oldest)
+  }
+}
+
+function addLoadedImage(key: string) {
+  if (loadedImages.value.has(key))
+    return
+  const next = new Set(loadedImages.value)
+  next.add(key)
+  while (next.size > 300) {
+    const oldest = next.values().next().value
+    if (oldest === undefined)
+      break
+    next.delete(oldest)
+  }
+  loadedImages.value = next
+}
+
 function onImageLoad(item: FsItem, event: Event) {
   const key = itemPath(item)
   const img = event.target as HTMLImageElement
   if (img.naturalWidth && img.naturalHeight) {
     const ratio = img.naturalHeight / img.naturalWidth
     if (Math.abs((ratioMap.get(key) || 0) - ratio) > 0.02) {
+      ratioMap.delete(key)
       ratioMap.set(key, ratio)
+      trimMap(ratioMap, 300)
       scheduleLayoutRefresh()
     }
   }
-  if (!loadedImages.value.has(key)) {
-    const next = new Set(loadedImages.value)
-    next.add(key)
-    loadedImages.value = next
-  }
+  addLoadedImage(key)
 }
 
 function onImageError(item: FsItem) {
-  const key = itemPath(item)
-  if (!loadedImages.value.has(key)) {
-    const next = new Set(loadedImages.value)
-    next.add(key)
-    loadedImages.value = next
-  }
+  addLoadedImage(itemPath(item))
 }
 
 function loadMoreGridFiles() {
@@ -1329,10 +1345,16 @@ defineExpose({ openPath: locatePath, openSettings })
 async function goPath(path: string, options: { recordHistory?: boolean } = {}) {
   const { recordHistory = true } = options
   const nextPath = normalizePath(path || '/')
-  if (contentRef.value && currentPath.value)
+  if (contentRef.value && currentPath.value) {
+    scrollByPath.delete(currentPath.value)
     scrollByPath.set(currentPath.value, contentRef.value.scrollTop)
+    trimMap(scrollByPath, 200)
+  }
+  const seq = ++refreshSeq
   await showLoading()
   const payload = await fsList(nextPath, '', 1, 0)
+  if (seq !== refreshSeq)
+    return false
   loading.value = false
   if (payload.code !== 200) {
     handleResp(payload)

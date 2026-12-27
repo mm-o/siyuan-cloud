@@ -1,5 +1,5 @@
 import { basename, dirname, normalizePath } from "../../model/path.js";
-import { persistAddition, withRefreshLock } from "../common.js";
+import { boolValue, headerValue, persistAddition, withRefreshLock } from "../common.js";
 import {
   forwardProxy,
   remoteJson,
@@ -36,11 +36,6 @@ const setCache = (key, value, ttl) => {
     }
   }
   return value;
-};
-
-const boolValue = (value, fallback = false) => {
-  if (value === undefined || value === null || value === "") return fallback;
-  return value === true || value === "true";
 };
 
 const rootedPath = (addition, relPath) => {
@@ -206,15 +201,6 @@ const resolveFile = async (client, storage, relPath) => {
   const file = files.find((entry) => fileNameOf(entry) === name);
   if (!file) throw new Error(`object not found: ${clean}`);
   return setCache(cacheKey(storage, "file", clean), { file, id: String(file.fs_id || ""), name: fileNameOf(file), path: clean }, FILE_CACHE_TTL);
-};
-
-const headerValue = (headers = {}, name) => {
-  const lower = String(name || "").toLowerCase();
-  for (const [key, value] of Object.entries(headers || {})) {
-    if (String(key).toLowerCase() !== lower) continue;
-    return Array.isArray(value) ? String(value[0] || "") : String(value || "");
-  }
-  return "";
 };
 
 const requestHead = async (client, url, headers) => {
